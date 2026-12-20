@@ -21,6 +21,7 @@ const P = {
   ideia: 'M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.6.6 1 1.4 1 2.5h6c0-1.1.4-1.9 1-2.5A6 6 0 0012 3z', cima: 'M12 19V5M6 11l6-6 6 6', baixo: 'M12 5v14M6 13l6 6 6-6',
   lixo: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', copiar: 'M8 8h12v12H8zM4 16V4h12', baixar: 'M12 4v12M6 11l6 6 6-6M4 20h16', voltar: 'M15 18l-6-6 6-6',
   editar: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', check: 'M5 12l5 5 9-10', recorte: 'M6 3v13a2 2 0 002 2h13M3 6h13a2 2 0 012 2v13', upload: 'M12 16V4M6 9l6-6 6 6M4 20h16',
+  calendario: 'M4 6h16v15H4zM4 11h16M8 3v5M16 3v5',
   duplicar: 'M8 8h12v12H8zM4 16V4h12M14 11v6M11 14h6', x: 'M6 6l12 12M18 6L6 18',
 };
 const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
@@ -299,7 +300,7 @@ async function telaPeca(q) {
   const palco = () => { const u = pc.arquivosUrl[atual]; return ehVideo(u) ? `<video src="${esc(u)}" controls playsinline></video>` : `<img src="${esc(u)}?v=${Date.now()}" alt="">`; };
   const desenhar = () => {
     tela.innerHTML = `<div class="cab"><div><a class="sub" href="#/pecas">${ico('voltar')} Peças</a><h1 style="margin-top:6px">${esc(pc.pasta.split('/').pop().replace(/^\d{4}-\d{2}-\d{2}-/, ''))}</h1><p class="sub">${esc(TIPOS[pc.tipo] || pc.tipo)} · ${esc(dados.nome || pc.cliente)}${pc.avisos?.length ? ` · <span class="tag falta">${pc.avisos.length} aviso(s)</span>` : ''}</p></div>
-      ${pc.tipo === 'edicao' ? `<a class="btn" href="#/editor?pasta=${encodeURIComponent(pc.pasta)}">${ico('tesoura')}Abrir no editor</a>` : ''}${ehV && pc.spec?.cenas ? `<a class="btn" href="#/montagem?pasta=${encodeURIComponent(pc.pasta)}">${ico('tesoura')}Editar na linha do tempo</a>` : ''}<button class="btn perigo" id="excluir">${ico('lixo')}Excluir</button></div>
+      ${pc.tipo === 'edicao' ? `<a class="btn" href="#/editor?pasta=${encodeURIComponent(pc.pasta)}">${ico('tesoura')}Abrir no editor</a>` : ''}${ehV && pc.spec?.cenas ? `<a class="btn" href="#/montagem?pasta=${encodeURIComponent(pc.pasta)}">${ico('tesoura')}Editar na linha do tempo</a>` : ''}${pc.arquivos.length ? `<a class="btn ghost" href="#/planner?peca=${encodeURIComponent(pc.pasta)}&i=${atual}" title="${ehV ? 'Envia o arquivo que está na tela' : 'Envia todas as imagens e a legenda'}">${ico('calendario')}Enviar ao Planner</a>` : ''}<button class="btn perigo" id="excluir">${ico('lixo')}Excluir</button></div>
     <div class="editor"><div class="palco"><div class="tela-peca" id="palco">${palco()}</div>
       ${pc.arquivosUrl.length > 1 ? `<div class="miniaturas">${pc.arquivosUrl.map((u, i) => ehVideo(u) ? `<span class="chip ${i === atual ? 'on' : ''}" data-m="${i}">${ico('video')} ${esc(pc.arquivos[i])}</span>` : `<img src="${esc(u)}?v=${Date.now()}" data-m="${i}" class="${i === atual ? 'on' : ''}" alt="Slide ${i + 1}">`).join('')}</div>` : ''}
       ${pc.pendente ? '<div class="nota">Há mudanças que ainda não estão no vídeo. Gere o vídeo de novo para aplicar.</div>' : ''}
@@ -951,6 +952,40 @@ async function telaAjustes() {
   $('#conta').onchange = () => api('/api/estado', { method: 'PUT', body: { conta: $('#conta').value } }).then(() => aviso('Conta da IA salva'));
 }
 
+// ---------- Planner CREASY ----------
+const AREAS_PLANNER = [['dashboard', 'Painel'], ['publishing', 'Calendário'], ['publishing/queue', 'Fila'], ['publishing/drafts', 'Rascunhos'], ['channels', 'Canais'], ['ai-studio', 'Estúdio de IA'], ['files', 'Arquivos'], ['teams', 'Equipe'], ['packages', 'Plano']];
+async function telaPlanner(q) {
+  const p = await api('/api/planner');
+  const peca = q.get('peca') && await api(`/api/peca?pasta=${encodeURIComponent(q.get('peca'))}`);
+  const area = peca ? 'publishing' : AREAS_PLANNER.find(([k]) => k === q.get('area'))?.[0] || 'dashboard';
+  // Same host name as this page, otherwise the browser drops the Planner login.
+  const base = `http://${location.hostname}:${p.porta}`;
+  tela.innerHTML = `<div class="planner"><div class="linha" style="justify-content:space-between"><div class="chips">${AREAS_PLANNER.map(([k, n]) => `<a class="chip ${k === area ? 'on' : ''}" href="#/planner?area=${encodeURIComponent(k)}">${n}</a>`).join('')}</div>
+    <a class="btn ghost peq" href="${esc(p.url)}/portal/${area}" target="_blank" rel="noopener" title="Use para conectar redes sociais e pagar o plano">Abrir no navegador</a></div>
+    ${peca && p.porta ? '<div class="nota" id="plEnvio" role="status">Abrindo o criador de posts…</div>' : ''}
+    ${p.porta ? `<iframe title="Planner CREASY" src="${base}/portal/${area}" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" allow="clipboard-write; fullscreen"></iframe>` : '<div class="card vazio">A ligação com o Planner não iniciou. Desligue e abra o Estúdio de novo.</div>'}</div>`;
+  window.onmessage = null;
+  if (!peca || !p.porta) return;
+  const quadro = $('.planner iframe'), nota = t => { const n = $('#plEnvio'); if (n) n.textContent = t; };
+  let login = false, enviada = false;
+  window.onmessage = async e => {
+    if (e.origin !== base || e.source !== quadro.contentWindow) return;
+    const { tipo, texto } = e.data || {};
+    if (tipo === 'fabrica-andamento') nota(texto);
+    if (tipo === 'fabrica-erro') nota(`Não deu para preencher o post: ${texto} Você pode baixar a peça e anexar aqui.`);
+    if (tipo === 'fabrica-ok') { nota('Peça pronta no criador. Escolha as contas, o formato e a data.'); history.replaceState(null, '', '#/planner?area=publishing'); } // a reload must not upload again
+    if (tipo !== 'fabrica-pagina' || enviada) return;
+    if (texto === '/login') { login = true; return nota('Entre no Planner para continuar o envio.'); }
+    if (texto !== '/portal/publishing') { if (login) { login = false; quadro.src = `${base}/portal/publishing`; } return; }
+    enviada = true;
+    try {
+      const urls = peca.arquivosUrl.some(ehVideo) ? [peca.arquivosUrl[+q.get('i') || 0]] : peca.arquivosUrl;
+      const arquivos = await Promise.all(urls.map(async u => { const r = await fetch(u); if (!r.ok) throw new Error('Arquivo da peça não encontrado.'); const b = await r.blob(); return new File([b], decodeURIComponent(u.split('/').pop()), { type: b.type }); }));
+      quadro.contentWindow.postMessage({ tipo: 'fabrica-peca', arquivos, legenda: peca.legenda || '' }, base);
+    } catch (x) { nota(x.message); }
+  };
+}
+
 // ---------- roteador ----------
 async function render() {
   const [caminho, qs] = (location.hash.slice(1) || '/inicio').split('?');
@@ -973,6 +1008,7 @@ async function render() {
     else if (r === 'roteiros') await telaRoteiros(q);
     else if (r === 'clientes' && partes[1]) await telaCliente(partes[1], q);
     else if (r === 'clientes') await telaClientes(q);
+    else if (r === 'planner') await telaPlanner(q);
     else if (r === 'ajustes') await telaAjustes();
     else location.hash = '#/inicio';
   } catch (e) { tela.innerHTML = `<div class="card vazio"><h2>Algo deu errado</h2><p class="sub">${esc(e.message)}</p></div>`; }

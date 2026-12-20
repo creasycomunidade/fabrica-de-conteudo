@@ -8,6 +8,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { criarPonte } from './ponte.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(AQUI, '..');
@@ -594,6 +595,10 @@ rota('PUT', '/api/texto', async (req, b) => {
   fs.writeFileSync(f, String(b.texto ?? ''));
   return { ok: true };
 });
+// ---------- Planner CREASY (online, com o login do próprio usuário) ----------
+const PLANNER = process.env.PLANNER_URL || 'https://planner.creasy.com.br';
+let ponte = null;
+rota('GET', '/api/planner', async () => ({ porta: ponte?.address()?.port || null, url: PLANNER }));
 rota('GET', '/api/jobs', async () => [...jobs.values()].sort((a, b) => b.inicio - a.inicio).slice(0, 30).map(({ log, ...j }) => ({ ...j, ultima: log.at(-1) || '' })));
 rota('GET', '/api/jobs/:id', async (req, b, { id }) => { const j = jobs.get(id); if (!j) throw Object.assign(new Error('job não encontrado'), { status: 404 }); return j; });
 rota('GET', '/api/atalhos', async () => (await import('./atalhos.mjs')).status());
@@ -650,6 +655,9 @@ srv.on('error', async e => {
 });
 // 127.0.0.1 only: the Estúdio has no login, so it must not be reachable from the network.
 srv.listen(porta, '127.0.0.1', () => {
+  ponte = criarPonte(PLANNER, porta);
+  ponte.on('error', e => { if (e.code === 'EADDRINUSE') ponte.listen(0, '127.0.0.1'); else console.error('Ponte do Planner:', e.message); });
+  ponte.listen(porta + 1, '127.0.0.1');
   console.log(`Estúdio da Fábrica aberto em ${end}  (feche esta janela para desligar)`);
   if (!process.argv.includes('--sem-navegador')) abrirNavegador();
 });

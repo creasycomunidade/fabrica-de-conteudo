@@ -213,3 +213,6 @@ textarea.inp{resize:vertical;min-height:84px;line-height:1.45}
 .ed-b.mo-item{background:#9333EA;cursor:ew-resize}
 .ed-b.mo-item.off,.ed-b.mo-nova{opacity:.4}
 @media (max-width:900px){.mo .ed-lado{max-height:none}}
+#tela:has(.planner){max-width:none;padding:14px 18px}
+.planner{display:flex;flex-direction:column;gap:12px;height:calc(100vh - 92px);min-height:520px}
+.planner iframe{flex:1;width:100%;border:1px solid var(--linha);border-radius:var(--r);background:var(--sup)}

@@ -56,9 +56,12 @@ Dê dois cliques no ícone **Estúdio da Fábrica** na Área de Trabalho (ou em 
 | Áudios | Narração com as vozes do ElevenLabs |
 | Roteiros e pautas | Textos criados pela IA, editáveis, com botão "transformar em reel" |
 | Clientes | Marca (cores, fontes, estilo, logo), produtos com recorte de fundo e chaves de publicação |
+| Planner | O Planner CREASY dentro do Estúdio: calendário, fila, canais, IA e relatórios, com o login e os limites do seu plano. O botão **Enviar ao Planner** de cada peça abre o criador de posts já com as mídias e a legenda. Conectar redes e pagar abrem no navegador |
 | Ajustes | Ferramentas instaladas, chaves da agência e modelo da IA |
 
-Os botões de IA usam o Claude Code deste computador em segundo plano (`claude -p`), com permissões restritas às pastas da fábrica. Nada é publicado pelo Estúdio.
+Os botões de IA usam o Claude Code deste computador em segundo plano (`claude -p`), com permissões restritas às pastas da fábrica. Esses botões nunca publicam: no Estúdio, agendar e publicar só acontecem na tela **Planner**, quando você clica.
+
+No chat do Claude Code ou do Codex, dá para pedir tudo junto ("faz um reel do sérum e agenda no Planner sexta às 18h"). A IA cria a peça, confirma com você e agenda com `node motor/planner.mjs`. O Estúdio precisa estar aberto e com o Planner logado. O Codex lê as regras no `AGENTS.md`.
 
 ## Comandos
 | Comando | O que faz |
@@ -103,7 +106,7 @@ plugins/fabrica-conteudo/
   skills/          regras da fábrica (formato de marca.json e dos specs)
   agents/          6 agentes de marketing (agency-agents, MIT)
   estudio/         servidor.mjs + public/ (interface no navegador) e atalhos Abrir Estudio
-  motor/           render.mjs, templates.mjs, revisao.mjs, imagem.mjs, fonte.mjs, voz.mjs, metricool.mjs, publicar.mjs, ia.mjs, videoia.mjs, completo.mjs, editor.mjs, transcrever.py, teste.mjs, demo/
+  motor/           render.mjs, templates.mjs, revisao.mjs, imagem.mjs, fonte.mjs, voz.mjs, metricool.mjs, planner.mjs, publicar.mjs, ia.mjs, videoia.mjs, completo.mjs, editor.mjs, transcrever.py, teste.mjs, demo/
 ```
 
 ## Licença e créditos

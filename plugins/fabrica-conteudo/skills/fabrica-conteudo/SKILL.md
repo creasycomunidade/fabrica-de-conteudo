@@ -140,5 +140,5 @@ Ao editar `projeto.json` a pedido do usuário:
 - Skills de animação (`animate`, `choreograph`, `review-animations`…): ao mexer nas animações dos layouts em `motor/templates.mjs`.
 
 ## Publicação
-- Dois caminhos (`/fabrica-conteudo:agendar`): Metricool (`motor/metricool.mjs`, todas as redes, publica sem o computador ligado) ou publicação direta pela Meta (`motor/publicar.mjs`, fila local). Publicar é público: **sempre confirme peça, data/hora e redes com o usuário antes de `add` ou `agora`.**
+- Três caminhos (`/fabrica-conteudo:agendar`): Planner CREASY (`motor/planner.mjs`, com o login feito no Estúdio, publica sem o computador ligado), Metricool (`motor/metricool.mjs`, todas as redes, publica sem o computador ligado) ou publicação direta pela Meta (`motor/publicar.mjs`, fila local). Publicar é público: **sempre confirme peça, data/hora e redes com o usuário antes de `agendar`, `add` ou `agora`.**
 - Instagram: post, carrossel (até 10), story, reel, story-video. Facebook: foto, álbum, vídeo (stories são pulados). `webhook`: envia arquivos + legenda para outro sistema (TikTok, LinkedIn etc.).

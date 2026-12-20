@@ -4,7 +4,14 @@ argument-hint: "[pasta da peça] [data/hora] [redes] | list | instalar"
 ---
 Pedido: $ARGUMENTS
 
-Há dois caminhos. Pergunte qual o cliente usa se não estiver claro pelo `.env` dele.
+Há três caminhos. Se o usuário falar em Planner, use o P. Nos outros casos, pergunte qual o cliente usa se não estiver claro pelo `.env` dele.
+
+**P. Planner CREASY**: `node motor/planner.mjs` (veja o cabeçalho). Usa o login do usuário na tela Planner do Estúdio, sem chave.
+1. `contas [filtro]` mostra o número de cada conta. Se houver mais de uma com o mesmo nome, pergunte qual é; nunca escolha por conta própria.
+2. Mostre a peça pronta e confirme com o usuário **peça, conta (nome, rede e número), data e hora**. Só siga com um sim claro.
+3. `agendar <pasta> <AAAA-MM-DDTHH:MM> <contas>` agenda; `rascunho <pasta> <contas>` só salva para ele revisar lá. Story, Reel ou Feed é escolhido pelo tipo da peça.
+4. Se pedir login ou o Estúdio, peça ao usuário para abrir o Estúdio e entrar na tela Planner. Nunca peça a senha.
+5. Se disser que o Planner não confirmou, **não repita**: peça para conferir a Fila antes, para não duplicar o post.
 
 **A. Metricool (recomendado quando o cliente tem plano com API)**: `node motor/metricool.mjs` (veja o cabeçalho).
 - Cobre Instagram, Facebook, TikTok, LinkedIn (carrossel vira documento PDF), YouTube Shorts, Threads, Pinterest, X, Bluesky e Google Business.
