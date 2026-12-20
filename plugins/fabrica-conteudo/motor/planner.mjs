@@ -11,7 +11,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { p, lerJson, salvarJson, mime } from './lib.mjs';
 
-const TELA = 'A tela de criar posts do Planner mudou. Envie pelo botão "Enviar ao Planner" da peça no Estúdio.';
+const TELA = 'A tela de criar posts do Planner mudou. Use o painel completo do Planner e avise quem cuida da Fábrica.';
 const LOGIN = 'Entre no Planner pela tela Planner do Estúdio e repita o comando.';
 const COM_FORMATO = ['instagram', 'instagram_unofficial', 'facebook'];
 
@@ -30,7 +30,7 @@ const cru = v => Array.isArray(v) ? (v.length === 2 && v[1]?.s ? cru(v[0]) : v.m
 
 async function abrir(base) {
   const r = await fetch(`${base}/portal/publishing`, { headers: { 'X-Fabrica': '1' }, signal: AbortSignal.timeout(60000) });
-  if (new URL(r.url).pathname === '/login') throw new Error(`O Planner pediu login. ${LOGIN}`);
+  if (new URL(r.url).pathname === '/login') throw Object.assign(new Error(`O Planner pediu login. ${LOGIN}`), { status: 401 });
   if (!r.ok) throw new Error(`O Planner não respondeu (${r.status}). Tente de novo.`);
   const t = await r.text();
   let snapshot = [...t.matchAll(/wire:snapshot="([^"]*)"/g)].map(m => html(m[1])).find(s => /publishing-calendar$/.test(JSON.parse(s).memo?.name));
@@ -45,7 +45,7 @@ async function abrir(base) {
     if (!x.ok || !j?.components?.[0]) throw Object.assign(new Error(x.status === 419 ? `A sessão do Planner venceu. ${LOGIN}` : `O Planner recusou o pedido (${x.status}).`), { definitivo: x.status < 500 });
     snapshot = j.components[0].snapshot;
     const s = JSON.parse(snapshot);
-    return { composer: cru(s.data.composer), erros: Object.values(s.memo?.errors || {}).flat(), avisos: (j.components[0].effects?.dispatches || []).filter(d => d.name === 'app-toast').map(d => d.params?.[0] || d.params) };
+    return { html: j.components[0].effects?.html || '', composer: cru(s.data.composer), erros: Object.values(s.memo?.errors || {}).flat(), avisos: (j.components[0].effects?.dispatches || []).filter(d => d.name === 'app-toast').map(d => d.params?.[0] || d.params) };
   };
   const subir = async arq => {
     const f = new FormData();
@@ -61,14 +61,104 @@ async function abrir(base) {
 
 export const contas = async base => (await abrir(base)).contas;
 
-// `quando` empty = draft.
-export async function enviar(base, dir, { quando, ids, arquivo }, log = console.log) {
+// Saves the open composer and only returns when the Planner confirms.
+async function gravar(pl, modo, updates) {
+  let r;
+  try { r = await pl.chamar('saveComposer', [modo === 'rascunho' ? 'draft' : 'scheduled'], updates); }
+  catch (e) { throw e.definitivo ? e : new Error('O Planner não confirmou o envio. NÃO repita antes de conferir a Fila e os Rascunhos, para não duplicar o post.'); }
+  const falha = r.erros[0] || r.avisos.find(a => a.type !== 'success')?.message;
+  if (falha) throw new Error(`O Planner recusou: ${falha}`);
+  if (!r.avisos.length) throw new Error('O Planner não confirmou o envio. Confira a Fila e os Rascunhos antes de repetir.');
+  return r.avisos[0].message;
+}
+const conferirData = (modo, quando) => { if (modo === 'agendar' && !(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(quando || '') && new Date(quando) > new Date())) throw new Error('Use uma data futura no formato AAAA-MM-DDTHH:MM.'); };
+const horario = (modo, quando) => modo === 'agendar' ? { 'composer.schedule_mode': 'specific_days_times', 'composer.schedule_slots': [quando] } : { 'composer.schedule_mode': 'immediately' };
+
+// ---------- leitura das telas do Planner ----------
+const texto = s => html(s.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+const ps = s => [...s.matchAll(/<p\b[^>]*>(.*?)<\/p>/gs)].map(m => texto(m[1]));
+const REDES = { 'square-facebook': 'facebook', facebook: 'facebook', 'x-twitter': 'x', instagram: 'instagram', linkedin: 'linkedin', tiktok: 'tiktok' };
+const rede = s => { const c = s.match(/fa-brands fa-([a-z-]+)/)?.[1]; return REDES[c] || c || ''; };
+const midia = s => s.match(/\/portal\/files\/([A-Za-z0-9]{32})\/preview/)?.[1] || null;
+async function pagina(base, rota) {
+  const r = await fetch(base + rota, { headers: { 'X-Fabrica': '1' }, signal: AbortSignal.timeout(60000) });
+  if (new URL(r.url).pathname === '/login') throw Object.assign(new Error(`O Planner pediu login. ${LOGIN}`), { status: 401 });
+  if (!r.ok) throw new Error(`O Planner não respondeu (${r.status}). Tente de novo.`);
+  return r.text();
+}
+// Reads every page of a list; `ler` returns the items of one page.
+async function paginas(base, rota, ler) {
+  const tudo = new Map();
+  for (let n = 1; n <= 50; n++) {
+    const antes = tudo.size;
+    for (const i of ler(await pagina(base, `${rota}?page=${n}`))) tudo.set(i.id, i);
+    if (tudo.size === antes) break;
+  }
+  return [...tudo.values()];
+}
+
+export async function agenda(base, mes) {
+  if (!/^\d{4}-\d{2}$/.test(mes || '')) throw new Error('Mês inválido.');
+  const { html: t } = await (await abrir(base)).chamar('$refresh', [], { calendarView: 'month', focusDate: `${mes}-01` });
+  if (!t) throw new Error(TELA);
+  return t.split(/(?=data-drag-payload=["'])/).slice(1).map(s => {
+    const d = JSON.parse(html(s.match(/^data-drag-payload=(["'])(.*?)\1/s)[2]));
+    const [, conta = ''] = html(s.match(/title="([^"]*\|[^"]*)"/)?.[1] || '').split(' | ');
+    const status = ['Published', 'Processing', 'Failed', 'Pending'].find(x => new RegExp(`>\\s*${x}\\s*<`).test(s)) || '';
+    return { id: d.post_id, titulo: d.title, data: d.date, hora: d.time, editavel: d.can_edit, conta, rede: rede(s), status, midia: midia(s) };
+  });
+}
+
+export const fila = base => paginas(base, '/portal/publishing/queue', t => t.split(/<tr\b/).filter(l => l.includes('deleteQueueItem(')).map(l => {
+  const [, , canal, post, data, st] = l.split(/<td\b/);
+  const [conta] = ps(canal), [titulo] = ps(post), tag = texto(`<${st.match(/<span\b.*?<\/span>/s)?.[0].slice(1) || ''}`);
+  return { id: l.match(/deleteQueueItem\((?:'|&#0?39;)(\w+)/)[1], conta, rede: rede(canal), titulo, quando: texto(`<${data}`).match(/\d\d\/\d\d\/\d{4} \d\d:\d\d/)?.[0] || '', status: tag, motivo: ps(st).join(' ') };
+}));
+
+export const rascunhos = base => paginas(base, '/portal/publishing/drafts', t => {
+  const partes = t.split(/deleteDraft\((?:'|&#0?39;)(\w+)(?:'|&#0?39;)\)/), r = [];
+  for (let i = 0; i + 1 < partes.length; i += 2) {
+    const c = partes[i].slice(partes[i].lastIndexOf('fa-brands')), [conta, , , quando, titulo] = ps(c);
+    r.push({ id: partes[i + 1], conta, rede: rede(c), titulo, quando, midia: midia(c) });
+  }
+  return r;
+});
+
+const idPost = id => { if (!/^\w{32}$/.test(id || '')) throw new Error('Post inválido.'); return id; };
+async function abrirPost(base, id) {
+  const pl = await abrir(base), { composer: c } = await pl.chamar('editPost', [idPost(id)]);
+  if (c.editing_post_id !== id) throw new Error('Este post não pode mais ser editado.');
+  return { pl, c };
+}
+export async function lerPost(base, id) {
+  const { pl, c } = await abrirPost(base, id);
+  return { id, legenda: c.caption || '', quando: c.schedule_slots?.[0] || '', contas: pl.contas.filter(x => c.account_ids.includes(x.id)), midias: (c.media_items || []).map(m => ({ id: m.idSecure, nome: m.name, imagem: !!m.isImage })) };
+}
+export async function salvarPost(base, id, { legenda, quando, modo }) {
+  if (!['rascunho', 'agendar', 'agora'].includes(modo)) throw new Error('Escolha o que fazer com o post.');
+  conferirData(modo, quando);
+  const { pl } = await abrirPost(base, id);
+  return { mensagem: await gravar(pl, modo, { 'composer.caption': String(legenda ?? ''), ...horario(modo, quando) }) };
+}
+export async function excluirPost(base, id) {
+  const r = await (await abrir(base)).chamar('deletePost', [idPost(id)]);
+  const falha = r.erros[0] || r.avisos.find(a => a.type !== 'success')?.message;
+  if (falha) throw new Error(`O Planner recusou: ${falha}`);
+  return { ok: true };
+}
+export async function sair(base) {
+  const t = await pagina(base, '/portal/publishing/drafts');
+  await fetch(`${base}/logout`, { method: 'POST', headers: { 'X-Fabrica': '1', 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ _token: t.match(/data-csrf="([^"]+)"/)?.[1] || '' }) });
+  return { ok: true };
+}
+
+export async function enviar(base, dir, { quando, ids, arquivo, modo = quando ? 'agendar' : 'rascunho' }, log = console.log) {
   const peca = lerJson(path.join(dir, 'peca.json'));
   const videos = peca.arquivos.filter(a => /\.mp4$/i.test(a));
   if (arquivo && !peca.arquivos.includes(arquivo)) throw new Error(`Arquivo não é da peça: ${arquivo}. Opções: ${peca.arquivos.join(', ')}`);
   const arquivos = arquivo ? [arquivo] : videos.length ? videos.slice(0, 1) : peca.arquivos;
   if (!arquivos.length) throw new Error('A peça não tem arquivos.');
-  if (quando && !(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(quando) && new Date(quando) > new Date())) throw new Error('Use uma data futura no formato AAAA-MM-DDTHH:MM.');
+  conferirData(modo, quando);
   const legenda = peca.legenda || '';
 
   const pl = await abrir(base);
@@ -80,21 +170,16 @@ export async function enviar(base, dir, { quando, ids, arquivo }, log = console.
 
   // The Planner suggests "now" in the account's time zone: if it is far from this computer's clock, the post would go out at the wrong time.
   const sugerido = (await pl.chamar('openComposer')).composer.schedule_slots?.[0];
-  if (quando && sugerido && Math.abs(new Date(sugerido) - Date.now()) > 50 * 60000) throw new Error(`O relógio do Planner (${sugerido}) não bate com o deste computador. Ajuste o fuso no perfil do Planner.`);
+  if (modo === 'agendar' && sugerido && Math.abs(new Date(sugerido) - Date.now()) > 50 * 60000) throw new Error(`O relógio do Planner (${sugerido}) não bate com o deste computador. Ajuste o fuso no perfil do Planner.`);
 
   const midias = [];
   for (const a of arquivos) { midias.push(await pl.subir(path.join(dir, a))); log(`mídia enviada: ${a}`); }
-  const c = (await pl.chamar('$refresh', [], { 'composer.account_ids': ids, 'composer.media_items': midias, 'composer.caption': legenda, ...(quando ? { 'composer.schedule_mode': 'specific_days_times', 'composer.schedule_slots': [quando] } : {}) })).composer;
-  if (c.media_items?.length !== midias.length || c.caption !== legenda || String(c.account_ids) !== String(ids) || (quando && String(c.schedule_slots) !== quando)) throw new Error(TELA);
+  const c = (await pl.chamar('$refresh', [], { 'composer.account_ids': ids, 'composer.media_items': midias, 'composer.caption': legenda, ...horario(modo, quando) })).composer;
+  if (c.media_items?.length !== midias.length || c.caption !== legenda || String(c.account_ids) !== String(ids) || (modo === 'agendar' && String(c.schedule_slots) !== quando)) throw new Error(TELA);
   const redes = [...new Set(escolhidas.map(x => x.rede))].filter(r => COM_FORMATO.includes(r));
-  let r;
-  try { r = await pl.chamar('saveComposer', [quando ? 'scheduled' : 'draft'], Object.fromEntries(redes.map(x => [`composer.network_options.${x}.post_to`, formato]))); }
-  catch (e) { throw e.definitivo ? e : new Error('O Planner não confirmou o envio. NÃO repita antes de conferir a Fila e os Rascunhos, para não duplicar o post.'); }
-  const falha = r.erros[0] || r.avisos.find(a => a.type !== 'success')?.message;
-  if (falha) throw new Error(`O Planner recusou: ${falha}`);
-  if (!r.avisos.length) throw new Error('O Planner não confirmou o envio. Confira a Fila e os Rascunhos antes de repetir.');
-  salvarJson(path.join(dir, 'planner.json'), { em: new Date().toISOString(), quando: quando || null, contas: escolhidas, arquivos, formato });
-  return { contas: escolhidas, formato, arquivos, mensagem: r.avisos[0].message };
+  const mensagem = await gravar(pl, modo, Object.fromEntries(redes.map(x => [`composer.network_options.${x}.post_to`, formato])));
+  salvarJson(path.join(dir, 'planner.json'), { em: new Date().toISOString(), modo, quando: modo === 'agendar' ? quando : null, contas: escolhidas, arquivos, formato });
+  return { contas: escolhidas, formato, arquivos, mensagem };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) try {

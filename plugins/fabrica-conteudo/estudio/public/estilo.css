@@ -213,6 +213,20 @@ textarea.inp{resize:vertical;min-height:84px;line-height:1.45}
 .ed-b.mo-item{background:#9333EA;cursor:ew-resize}
 .ed-b.mo-item.off,.ed-b.mo-nova{opacity:.4}
 @media (max-width:900px){.mo .ed-lado{max-height:none}}
-#tela:has(.planner){max-width:none;padding:14px 18px}
-.planner{display:flex;flex-direction:column;gap:12px;height:calc(100vh - 92px);min-height:520px}
-.planner iframe{flex:1;width:100%;border:1px solid var(--linha);border-radius:var(--r);background:var(--sup)}
+/* ---------- Planner ---------- */
+.pl-login{width:100%;height:min(720px,calc(100vh - 220px));min-height:520px;border:1px solid var(--linha);border-radius:var(--r);background:var(--sup)}
+.pl-mes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--linha);border-radius:var(--r);overflow:hidden;background:var(--linha);gap:1px}
+.pl-sem{background:var(--sup2);padding:8px 10px;font-size:11.5px;font-weight:600;color:var(--muted)}
+.pl-dia{background:var(--sup);min-height:112px;padding:6px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.pl-dia.fora{background:var(--sup2);opacity:.6}
+.pl-dia>b{font-size:12px;color:var(--muted);padding:2px 4px}
+.pl-dia.hoje>b{color:var(--on-ac);background:var(--ac);border-radius:7px;align-self:flex-start;padding:2px 7px}
+.pl-post{display:block;width:100%;text-align:left;border:1px solid var(--linha);border-left:3px solid var(--fraco);border-radius:7px;background:var(--sup2);padding:4px 7px;font-size:12px;cursor:pointer}
+.pl-post:hover{border-color:var(--ac)}
+.pl-post span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.pl-post.Pending{border-left-color:var(--ac)}.pl-post.Published{border-left-color:var(--ok)}.pl-post.Failed{border-left-color:var(--erro)}
+.pl-mini{width:54px;height:54px;border-radius:9px;object-fit:cover;background:var(--sup2);flex:none;display:grid;place-items:center;color:var(--fraco)}
+.pl-contas{max-height:260px;overflow:auto}
+.tag.erro{background:var(--erro2);color:var(--erro);border-color:transparent}
+@media (max-width:760px){.pl-mes{grid-template-columns:1fr}.pl-sem,.pl-dia.fora,.pl-dia.vago{display:none}.pl-dia{min-height:0}}
+.pl-titulo::first-letter{text-transform:uppercase}

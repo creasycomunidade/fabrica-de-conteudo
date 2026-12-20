@@ -56,10 +56,10 @@ Dê dois cliques no ícone **Estúdio da Fábrica** na Área de Trabalho (ou em 
 | Áudios | Narração com as vozes do ElevenLabs |
 | Roteiros e pautas | Textos criados pela IA, editáveis, com botão "transformar em reel" |
 | Clientes | Marca (cores, fontes, estilo, logo), produtos com recorte de fundo e chaves de publicação |
-| Planner | O Planner CREASY dentro do Estúdio: calendário, fila, canais, IA e relatórios, com o login e os limites do seu plano. O botão **Enviar ao Planner** de cada peça abre o criador de posts já com as mídias e a legenda. Conectar redes e pagar abrem no navegador |
+| Planner | Calendário, fila, rascunhos e canais do Planner CREASY em telas do próprio Estúdio, com o login e os limites do seu plano. Dá para editar, reagendar e excluir posts. A aba **Agendar** de cada peça agenda, publica na hora ou salva rascunho. Conectar redes, RSS, equipe e plano abrem no navegador |
 | Ajustes | Ferramentas instaladas, chaves da agência e modelo da IA |
 
-Os botões de IA usam o Claude Code deste computador em segundo plano (`claude -p`), com permissões restritas às pastas da fábrica. Esses botões nunca publicam: no Estúdio, agendar e publicar só acontecem na tela **Planner**, quando você clica.
+Os botões de IA usam o Claude Code deste computador em segundo plano (`claude -p`), com permissões restritas às pastas da fábrica. Esses botões nunca publicam: no Estúdio, agendar e publicar só acontecem na tela **Planner** e na aba **Agendar** da peça, quando você clica.
 
 No chat do Claude Code ou do Codex, dá para pedir tudo junto ("faz um reel do sérum e agenda no Planner sexta às 18h"). A IA cria a peça, confirma com você e agenda com `node motor/planner.mjs`. O Estúdio precisa estar aberto e com o Planner logado. O Codex lê as regras no `AGENTS.md`.
 

@@ -7,6 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
+import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { criarPonte } from './ponte.mjs';
 
@@ -344,7 +345,7 @@ rota('GET', '/api/peca', async req => {
   const pasta = seguro(new URL(req.url, 'http://x').searchParams.get('pasta'), 'saida');
   const pc = lerJson(path.join(pasta, 'peca.json'));
   const v = fs.existsSync(path.join(pasta, 'video.json')) ? lerJson(path.join(pasta, 'video.json')) : null;
-  return { ...pc, pasta: rel(pasta), arquivosUrl: pc.arquivos.map(a => url(path.join(pasta, a))), srt: fs.existsSync(path.join(pasta, 'legenda.srt')) ? fs.readFileSync(path.join(pasta, 'legenda.srt'), 'utf8') : null, video: v };
+  return { ...pc, pasta: rel(pasta), arquivosUrl: pc.arquivos.map(a => url(path.join(pasta, a))), planner: fs.existsSync(path.join(pasta, 'planner.json')) ? lerJson(path.join(pasta, 'planner.json')) : null, srt: fs.existsSync(path.join(pasta, 'legenda.srt')) ? fs.readFileSync(path.join(pasta, 'legenda.srt'), 'utf8') : null, video: v };
 });
 rota('PUT', '/api/peca/legenda', async (req, b) => {
   const pasta = seguro(b.pasta, 'saida');
@@ -598,7 +599,38 @@ rota('PUT', '/api/texto', async (req, b) => {
 // ---------- Planner CREASY (online, com o login do próprio usuário) ----------
 const PLANNER = process.env.PLANNER_URL || 'https://planner.creasy.com.br';
 let ponte = null;
+const motorPlanner = () => import(new URL('../motor/planner.mjs', import.meta.url));
+const basePonte = () => { const a = ponte?.address(); if (!a) throw new Error('A ligação com o Planner não iniciou. Desligue e abra o Estúdio de novo.'); return `http://localhost:${a.port}`; };
+const qs = (req, k) => new URL(req.url, 'http://x').searchParams.get(k);
 rota('GET', '/api/planner', async () => ({ porta: ponte?.address()?.port || null, url: PLANNER }));
+rota('GET', '/api/planner/contas', async () => (await motorPlanner()).contas(basePonte()));
+rota('GET', '/api/planner/agenda', async req => (await motorPlanner()).agenda(basePonte(), qs(req, 'mes')));
+rota('GET', '/api/planner/fila', async () => (await motorPlanner()).fila(basePonte()));
+rota('GET', '/api/planner/rascunhos', async () => (await motorPlanner()).rascunhos(basePonte()));
+rota('GET', '/api/planner/post/:id', async (req, b, { id }) => (await motorPlanner()).lerPost(basePonte(), id));
+rota('PUT', '/api/planner/post/:id', async (req, b, { id }) => (await motorPlanner()).salvarPost(basePonte(), id, b));
+rota('DELETE', '/api/planner/post/:id', async (req, b, { id }) => (await motorPlanner()).excluirPost(basePonte(), id));
+rota('POST', '/api/planner/sair', async () => (await motorPlanner()).sair(basePonte()));
+rota('POST', '/api/planner/enviar', async (req, b) => {
+  const pasta = seguro(b.pasta, 'saida');
+  if (!Array.isArray(b.ids) || !b.ids.length) throw Object.assign(new Error('Escolha ao menos uma conta'), { status: 400 });
+  const titulo = `Planner: ${path.basename(pasta)}`;
+  if ([...jobs.values()].some(j => j.status === 'rodando' && j.titulo === titulo)) throw Object.assign(new Error('Esta peça já está sendo enviada'), { status: 409 });
+  const { enviar } = await motorPlanner(), base = basePonte(), j = novoJob(titulo);
+  executar(j, async () => {
+    const r = await enviar(base, pasta, { ids: b.ids.map(String), modo: b.modo, quando: b.quando, arquivo: b.arquivo || undefined }, t => logar(j, t));
+    return { resumo: b.modo === 'rascunho' ? 'Rascunho salvo no Planner.' : r.mensagem }; // the Planner says "fila" even for drafts
+  });
+  return { job: j.id };
+});
+async function midiaPlanner(res, id) {
+  if (!/^\w{32}$/.test(id)) { res.writeHead(404); return res.end(); }
+  const r = await fetch(`${basePonte()}/portal/files/${id}/preview`, { headers: { 'X-Fabrica': '1' } });
+  const tipo = r.headers.get('content-type') || '';
+  if (!r.ok || !/^(image|video)\//.test(tipo)) { r.body?.cancel(); res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': tipo, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'sandbox', 'Cache-Control': 'private, max-age=3600' });
+  Readable.fromWeb(r.body).on('error', () => res.destroy()).pipe(res);
+}
 rota('GET', '/api/jobs', async () => [...jobs.values()].sort((a, b) => b.inicio - a.inicio).slice(0, 30).map(({ log, ...j }) => ({ ...j, ultima: log.at(-1) || '' })));
 rota('GET', '/api/jobs/:id', async (req, b, { id }) => { const j = jobs.get(id); if (!j) throw Object.assign(new Error('job não encontrado'), { status: 404 }); return j; });
 rota('GET', '/api/atalhos', async () => (await import('./atalhos.mjs')).status());
@@ -624,6 +656,8 @@ const srv = http.createServer(async (req, res) => {
     if (!HOSTS.has(req.headers.host)) { res.writeHead(403); return res.end('host não permitido'); }
     if (req.headers.origin && !HOSTS.has(req.headers.origin.replace(/^https?:\/\//, ''))) { res.writeHead(403); return res.end('origem não permitida'); }
     if (req.method !== 'GET' && req.headers['x-estudio'] !== '1') { res.writeHead(403); return res.end('pedido sem cabeçalho do Estúdio'); }
+    if (/^\/(api\/planner|planner-midia)/.test(u.pathname)) ponte?.lembrar(req.headers.cookie);
+    if (u.pathname.startsWith('/planner-midia/')) return await midiaPlanner(res, u.pathname.slice(15));
     if (u.pathname.startsWith('/arquivos/')) return servirArquivo(req, res, seguro(decodeURIComponent(u.pathname.slice(10)), 'saida', 'clientes'));
     if (u.pathname.startsWith('/api/')) {
       for (const r of rotas) {

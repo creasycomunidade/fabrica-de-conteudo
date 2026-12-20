@@ -6,9 +6,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { criarPonte } from './ponte.mjs';
-import { contas, enviar } from '../motor/planner.mjs';
+import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost } from '../motor/planner.mjs';
 
 const ouvir = s => new Promise(ok => s.listen(0, '127.0.0.1', () => ok(s.address().port)));
+const ID = 'a'.repeat(32), excluidos = [];
 let visto, modo = 'ok', salvos = [];
 const arr = v => [v, { s: 'arr' }], q = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 const agora = () => { const d = new Date(Date.now() + 6e5); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
@@ -25,17 +26,29 @@ const falso = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html' });
       return res.end(`<head></head><div wire:snapshot="${q(foto())}"></div><div x-data="{ options: JSON.parse('${ops}') }"></div><script data-csrf="tk" data-update-uri="${A}/lw/update"></script>`);
     }
+    if (/^\/portal\/publishing\/(queue|drafts)/.test(req.url)) {
+      const n = +req.url.split('page=')[1], id = String(n).repeat(32);
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      if (n > 2) return res.end('<head></head>');
+      return res.end(req.url.includes('queue')
+        ? `<table><tr><th>x</th></tr><tr><td>c</td><td><i class="fa-brands fa-instagram"></i><p>Loja</p><p>@l</p></td><td><p>Post &amp; ${n}</p></td><td>30/12/2026 11:00</td><td class="z"><span class="t"> Falha </span><p>Token vencido</p></td><td><b wire:click="deleteQueueItem('${id}')"></b></td></tr></table>`
+        : `<p>Topo</p><div><i class="fa-brands fa-tiktok"></i><p>Loja</p><p>@l</p><p>Atualizado</p><p>20/12/2026 14:51</p><p>Texto ${n}</p><img src="/portal/files/${ID}/preview"><b wire:click="deleteDraft(&#039;${id}&#039;)"></b></div>`);
+    }
     if (req.url === '/portal/files/picker/media/upload') return json(200, { data: [{ id: 1, name: s.match(/filename="([^"]+)"/)[1] }] });
     if (req.url === '/lw/update') {
       const { _token, components: [c] } = JSON.parse(s); assert.equal(_token, 'tk');
       for (const [k, v] of Object.entries(c.updates)) if (!k.includes('network')) composer[k.slice(9)] = Array.isArray(v) ? arr(v) : v;
-      let dispatches = [];
+      let dispatches = [], tela = '';
+      const [metodo, [id]] = [c.calls[0].method, c.calls[0].params.length ? c.calls[0].params : ['']];
+      if (c.updates.focusDate) tela = `<div data-drag-payload='${q(JSON.stringify({ post_id: ID, title: 'A & "B"', time: '11:00', date: '2099-01-02', can_edit: true }))}'><i class="fa-brands fa-x-twitter"></i><span title="X | Loja | @l | 11:00">L</span><span> Pending </span><img src="${A}/portal/files/${ID}/preview"></div>`;
+      if (metodo === 'editPost') composer = { ...composer, editing_post_id: id, caption: 'velha', account_ids: arr(['7']), media_items: arr([{ idSecure: ID, name: 'a.png', isImage: true }]) };
+      if (metodo === 'deletePost') excluidos.push(id);
       if (c.calls[0].method === 'saveComposer') {
         if (modo === 'cai') return req.socket.destroy();
         salvos.push({ ...c.updates, modo: c.calls[0].params[0] });
         dispatches = [{ name: 'app-toast', params: [modo === 'limite' ? { type: 'error', message: 'Limite do plano atingido.' } : { type: 'success', message: 'ok' }] }];
       }
-      return json(200, { components: [{ snapshot: foto(), effects: { dispatches } }] });
+      return json(200, { components: [{ snapshot: foto(), effects: { dispatches, html: tela } }] });
     }
     if (req.url === '/sai') { res.writeHead(302, { Location: '/portal' }); return res.end(); }
     if (req.url === '/rede') { res.writeHead(302, { Location: 'https://facebook.com/x' }); return res.end(); }
@@ -55,7 +68,7 @@ try {
   assert(r.s.includes(`href="${local}/portal"`) && r.s.includes(`<code>${alvo}/api`) && r.s.includes(`&quot;${alvo}/z&quot;`));
   assert(r.s.includes(`src="${alvo}/v"`) && r.s.includes(`src="${local}/i"`)); // videos go through memory
   new Function(r.s.match(/<script>([\s\S]*?)<\/script>/)[1]); // the injected code is valid on its own
-  assert(r.s.includes('receberPeca') && r.s.includes(')(3838)</script>'));
+  assert(r.s.includes("+':3838')"));
   assert.match(r.h['content-security-policy'], /frame-ancestors http:\/\/localhost:3838/);
   assert.equal((await pedir('/sai')).h.location, `${local}/portal`);
   assert.match((await pedir('/rede', { 'sec-fetch-dest': 'iframe' })).s, /abre fora da Fábrica/);
@@ -68,7 +81,9 @@ try {
   peca('carrossel', ['1.png', '2.png']);
   const mandar = o => enviar(local, dir, { quando: '2099-01-02T10:00', ids: ['7'], ...o }, () => {});
   await assert.rejects(mandar(), /pediu login/);
-  const c = await pedir('/portal', { cookie: 'planner_sessao=logado' }); assert(!c.s.includes('logado'));
+  const c = await pedir('/portal', { cookie: 'planner_sessao=logado', 'sec-fetch-dest': 'iframe' });
+  await pedir('/img', { cookie: 'planner_sessao=velha', 'sec-fetch-dest': 'image' }); // must not replace the login in memory
+  assert(!c.s.includes('logado'));
   assert.deepEqual(await contas(local), [{ id: '7', nome: "D'Água", rede: 'instagram' }, { id: '8', nome: 'Vídeo', rede: 'tiktok' }]);
   assert.equal((await mandar()).formato, 'feed');
   assert.deepEqual(composer.media_items[0].map(m => m.name), ['1.png', '2.png']);
@@ -78,7 +93,21 @@ try {
   assert.deepEqual(salvos, [{ 'composer.network_options.instagram.post_to': 'feed', modo: 'scheduled' }, { 'composer.network_options.instagram.post_to': 'reels', modo: 'draft' }]);
   modo = 'limite'; await assert.rejects(mandar(), /Limite do plano atingido/); composer.schedule_slots = arr([agora()]);
   modo = 'cai'; await assert.rejects(mandar(), /NÃO repita/); composer.schedule_slots = arr([agora()]);
-  const n = salvos.length; modo = 'ok';
+  modo = 'ok'; await mandar({ modo: 'agora', quando: '' }); assert.equal(salvos.at(-1).modo, 'scheduled'); assert.equal(composer.schedule_mode, 'immediately');
+
+  // ---- telas do Estúdio ----
+  assert.deepEqual(await agenda(local, '2099-01'), [{ id: ID, titulo: 'A & "B"', data: '2099-01-02', hora: '11:00', editavel: true, conta: 'Loja', rede: 'x', status: 'Pending', midia: ID }]);
+  const f = await fila(local); assert.equal(f.length, 2);
+  assert.deepEqual(f[0], { id: '1'.repeat(32), conta: 'Loja', rede: 'instagram', titulo: 'Post & 1', quando: '30/12/2026 11:00', status: 'Falha', motivo: 'Token vencido' });
+  assert.deepEqual((await rascunhos(local))[1], { id: '2'.repeat(32), conta: 'Loja', rede: 'tiktok', titulo: 'Texto 2', quando: '20/12/2026 14:51', midia: ID });
+  assert.equal((await lerPost(local, ID)).legenda, 'velha');
+  await salvarPost(local, ID, { legenda: 'nova', quando: '2099-01-03T09:00', modo: 'agendar' });
+  assert.equal(composer.caption, 'nova'); assert.deepEqual(composer.schedule_slots[0], ['2099-01-03T09:00']);
+  await assert.rejects(salvarPost(local, ID, { legenda: '', modo: 'xx' }), /Escolha/);
+  await excluirPost(local, ID); assert.deepEqual(excluidos, [ID]);
+  await assert.rejects(excluirPost(local, '../x'), /inválido/);
+  composer.schedule_slots = arr([agora()]);
+  const n = salvos.length;
   await assert.rejects(mandar({ quando: '2020-01-01T10:00' }), /data futura/);
   await assert.rejects(mandar({ ids: ['9'] }), /Conta não encontrada/);
   await assert.rejects(mandar({ arquivo: '../x' }), /não é da peça/);
