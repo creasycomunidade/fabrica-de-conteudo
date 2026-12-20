@@ -1,5 +1,7 @@
 // Uso: node motor/render.mjs <spec.json>
 // spec: { cliente, tipo: post|carrossel|story|reel|story-video, formato?, slides|cenas: [...], legenda, hashtags?, musica?, nome?, saida? }
+// cena (video): também aceita "transicao" (cortina|lateral|circulo|corte), "sons": [{ em, efeito }] e
+//   "ajustes": { "titulo": { x, y, escala, giro, entra, efeito, oculto }, "item:1": {...} }  (x/y em % da tela; em/entra em segundos da cena)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -9,6 +11,7 @@ import ffmpegPath from 'ffmpeg-static';
 import { p, findBrowser, carregarCliente, lerJson, salvarJson } from './lib.mjs';
 import { pagina } from './templates.mjs';
 import { narrar, agrupar } from './voz.mjs';
+import { arquivosSfx } from './editor.mjs';
 
 export const FORMATOS = { quadrado: [1080, 1080], retrato: [1080, 1350], story: [1080, 1920] };
 const PADRAO = { post: 'retrato', carrossel: 'retrato', story: 'story', reel: 'story', 'story-video': 'story' };
@@ -24,34 +27,40 @@ async function montar(page, { html, cfg }) {
 const seek = (page, t) => page.evaluate(s => { window.TL.seek(s, false); }, t); // return nothing: serializing the timeline hangs
 
 // Narração: gera a fala de cada cena, alonga a cena se a fala for maior e monta legendas no tempo absoluto do vídeo.
-async function prepararNarracao(c, spec, itens) {
+async function prepararNarracao(c, spec, itens, soCache = false) {
   const audios = [];
+  const pendentes = []; // preview only: scenes whose narration has not been generated yet
   let legendas = [];
   const lead = 0.35; // starts after the scene transition settles
   let t = 0;
-  for (const s of itens) {
-    if (s.fala) {
-      const n = await narrar(c, s.fala, spec.narracao || {});
+  for (const [i, s] of itens.entries()) {
+    const n = s.fala ? await narrar(c, s.fala, { ...spec.narracao, soCache }).catch(e => { if (soCache) return null; throw e; }) : null;
+    if (s.fala && !n) pendentes.push(i);
+    if (n) {
       s.duracao = Math.max(s.duracao ?? 0, n.dur + lead + 0.45);
-      audios.push({ arquivo: n.audio, ini: t + lead });
+      audios.push({ arquivo: n.audio, ini: t + lead, dur: n.dur, cena: i });
       const mv = w => ({ ...w, ini: w.ini + t + lead, fim: w.fim + t + lead });
       legendas.push(...agrupar(n.palavras).map(g => ({ ...mv(g), palavras: g.palavras.map(mv) })));
     }
     t += s.duracao ?? 3;
   }
   if (spec.narracao?.legendas === false) legendas = [];
-  return { audios, legendas };
+  return { audios, legendas, pendentes };
 }
 
+// Sound effects are stored per scene, so they follow it when scenes are moved or resized.
+const sonsNoTempo = (itens, inicios, sfx) => itens.flatMap((s, i) => (s.sons || []).filter(x => sfx[x.efeito] && Number.isFinite(+x.em)).map(x => ({ arquivo: sfx[x.efeito], ini: Math.max(0, inicios[i] + +x.em) })));
+
 // Mixes narration (delayed to each scene) and optional music (ducked under the voice) into one track.
-function argsAudio(audios, musica, duracao) {
+function argsAudio(falas, sons, musica, duracao) {
+  const audios = [...falas, ...sons];
   const fontes = [...audios.map(a => a.arquivo), ...(musica ? [musica] : [])];
   if (!fontes.length) return { entradas: [], saida: [] };
   const fx = audios.map((a, k) => `[${k + 1}:a]adelay=${Math.round(a.ini * 1000)}:all=1[a${k}]`);
   const rot = audios.map((_, k) => `[a${k}]`);
   if (musica) {
     const m = audios.length + 1;
-    fx.push(`[${m}:a]volume=${audios.length ? 0.16 : 1},afade=t=out:st=${Math.max(0, duracao - 1.2).toFixed(2)}:d=1.2[am]`);
+    fx.push(`[${m}:a]volume=${falas.length ? 0.16 : 1},afade=t=out:st=${Math.max(0, duracao - 1.2).toFixed(2)}:d=1.2[am]`);
     rot.push('[am]');
   }
   fx.push(`${rot.join('')}amix=inputs=${rot.length}:normalize=0:duration=longest,apad,atrim=0:${duracao.toFixed(2)}[aout]`);
@@ -59,6 +68,16 @@ function argsAudio(audios, musica, duracao) {
     entradas: fontes.flatMap(f => ['-i', f]),
     saida: ['-filter_complex', fx.join(';'), '-map', '0:v', '-map', '[aout]', '-c:a', 'aac', '-b:a', '192k'],
   };
+}
+
+// Live preview for the Estúdio: the same page the render films, without filming it.
+export async function previa(spec) {
+  const c = carregarCliente(spec.cliente);
+  const formato = spec.formato || PADRAO[spec.tipo];
+  const [w, h] = FORMATOS[formato];
+  const itens = spec.cenas.map(s => ({ ...s }));
+  const { audios, legendas, pendentes } = await prepararNarracao(c, spec, itens, true);
+  return { ...pagina(c, itens, { w, h, formato, video: true, legendas }), w, h, audios, pendentes, sfx: await arquivosSfx(), musica: spec.musica ? p(spec.musica) : null };
 }
 
 export async function renderizar(spec, opc = {}) {
@@ -100,11 +119,11 @@ export async function renderizar(spec, opc = {}) {
         arquivos.push(nome);
       }
     } else {
-      const { duracao, avisos: av } = await montar(page, pagina(c, itens, { w, h, formato, video, legendas }));
+      const { duracao, avisos: av, inicios } = await montar(page, pagina(c, itens, { w, h, formato, video, legendas }));
       avisos.push(...av);
       const nome = 'video.mp4';
       const musica = spec.musica ? p(spec.musica) : null;
-      const au = argsAudio(audios, musica, duracao);
+      const au = argsAudio(audios, itens.some(s => s.sons?.length) ? sonsNoTempo(itens, inicios, await arquivosSfx()) : [], musica, duracao);
       const args = ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
         ...au.entradas, ...au.saida,
         '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'slow', '-crf', '17', '-r', String(FPS),

@@ -17,7 +17,7 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import ffmpegPath from 'ffmpeg-static';
-import { carregarCliente, lerJson, salvarJson } from './lib.mjs';
+import { p, carregarCliente, lerJson, salvarJson } from './lib.mjs';
 import { agrupar } from './voz.mjs';
 
 const PY = process.platform === 'win32' ? 'python' : 'python3';
@@ -29,6 +29,17 @@ export const EFEITOS = {
   ding: 'sine=f=1320:d=0.9,afade=t=out:st=0.03:d=0.85,volume=0.6',
   click: 'sine=f=2400:d=0.025,volume=0.7',
 };
+// Shared copies for videos the factory creates (recorded videos keep theirs inside the project).
+export async function arquivosSfx() {
+  const dir = p('saida', '.cache', 'sfx');
+  fs.mkdirSync(dir, { recursive: true });
+  const out = {};
+  for (const [k, f] of Object.entries(EFEITOS)) {
+    out[k] = path.join(dir, `${k}.wav`);
+    if (!fs.existsSync(out[k])) await ffmpeg(['-f', 'lavfi', '-i', f, '-ac', '2', '-ar', '44100', out[k]]);
+  }
+  return out;
+}
 const etapa = t => console.log(`▸ ${t}`);
 
 function rodar(cmd, args, cwd) {

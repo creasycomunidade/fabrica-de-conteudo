@@ -353,20 +353,57 @@ rota('PUT', '/api/peca/legenda', async (req, b) => {
   fs.writeFileSync(path.join(pasta, 'legenda.txt'), pc.legenda);
   return { ok: true };
 });
+// ---------- montagem: linha do tempo dos vídeos criados pela fábrica ----------
+// The edited script is saved in peca.json right away; "pendente" means the MP4 does not show it yet.
+const renderizando = new Set();
+const pecaComCenas = pasta => {
+  const d = seguro(pasta, 'saida');
+  const pc = fs.existsSync(path.join(d, 'peca.json')) ? lerJson(path.join(d, 'peca.json')) : null;
+  if (!pc?.spec?.cenas?.length) throw Object.assign(new Error('Esta peça não é um vídeo criado pela fábrica'), { status: 400 });
+  return { d, pc };
+};
+function validarCenas(cenas) {
+  const erro = m => { throw Object.assign(new Error(m), { status: 400 }); };
+  if (!Array.isArray(cenas) || !cenas.length || cenas.length > 60 || cenas.some(c => !c || typeof c !== 'object')) erro('cenas inválidas');
+  for (const c of cenas) {
+    if (c.duracao !== undefined && !(c.duracao >= 0.5 && c.duracao <= 60)) erro('A duração da cena deve ficar entre 0,5 e 60 segundos');
+    if (c.sons && (!Array.isArray(c.sons) || c.sons.length > 50 || c.sons.some(s => !EFEITOS_ED.includes(s?.efeito) || !Number.isFinite(s.em)))) erro('som inválido');
+    for (const a of Object.values(c.ajustes || {})) for (const k of ['x', 'y', 'escala', 'giro', 'entra']) if (a[k] !== undefined && !Number.isFinite(a[k])) erro(`ajuste inválido: ${k}`);
+  }
+  return cenas;
+}
+const musicaOk = m => { if (m && !/\.(mp3|wav|m4a)$/i.test(seguro(m, 'clientes', 'saida'))) throw Object.assign(new Error('Música deve ser MP3, WAV ou M4A'), { status: 400 }); return m || undefined; };
+rota('PUT', '/api/montagem', async (req, b) => {
+  const { d, pc } = pecaComCenas(b.pasta);
+  if (renderizando.has(d)) throw Object.assign(new Error('O vídeo está sendo gerado. Espere terminar para continuar editando.'), { status: 409 });
+  pc.spec.cenas = validarCenas(b.cenas);
+  if (b.musica !== undefined) pc.spec.musica = musicaOk(b.musica);
+  pc.pendente = true;
+  salvarJson(path.join(d, 'peca.json'), pc);
+  return { ok: true };
+});
+rota('POST', '/api/montagem/previa', async (req, b) => {
+  const { pc } = pecaComCenas(b.pasta);
+  const { previa } = await import(pathToFileURL(P('motor', 'render.mjs')).href);
+  const r = await previa({ ...pc.spec, cliente: pc.cliente, tipo: pc.tipo, formato: pc.formato, cenas: validarCenas(b.cenas), musica: b.musica === undefined ? pc.spec.musica : musicaOk(b.musica) });
+  return { ...r, audios: r.audios.map(a => ({ ...a, arquivo: url(a.arquivo) })), sfx: Object.fromEntries(Object.entries(r.sfx).map(([k, f]) => [k, url(f)])), musica: r.musica && fs.existsSync(r.musica) ? url(r.musica) : null };
+});
 rota('POST', '/api/peca/render', async (req, b) => {
   const pasta = seguro(b.pasta, 'saida');
+  if (renderizando.has(pasta)) throw Object.assign(new Error('Este vídeo já está sendo gerado.'), { status: 409 });
   const pc = lerJson(path.join(pasta, 'peca.json'));
   const spec = { ...b.spec, cliente: pc.cliente, saida: rel(pasta) };
   const arq = P('saida', pc.cliente, 'specs', `${path.basename(pasta)}.json`);
   salvarJson(arq, spec);
   const j = novoJob(`Renderizar: ${path.basename(pasta)}`, pc.cliente);
+  renderizando.add(pasta);
   executar(j, async () => {
     // Old frames would linger if the new spec has fewer slides.
     for (const f of fs.readdirSync(pasta)) if (/^\d+\.png$/.test(f)) fs.rmSync(path.join(pasta, f));
     await rodar(j, process.execPath, [P('motor', 'render.mjs'), arq]);
     spawnSync(process.execPath, [P('motor', 'revisao.mjs'), pc.cliente], { cwd: ROOT });
     return { pecas: [rel(pasta)], resumo: 'Peça atualizada' };
-  });
+  }).finally(() => renderizando.delete(pasta));
   return { job: j.id };
 });
 rota('DELETE', '/api/peca', async req => {

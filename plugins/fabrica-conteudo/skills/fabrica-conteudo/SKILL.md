@@ -71,6 +71,10 @@ Educativo: carrossel `capa` → `cards`/`topico`/`comparativo`/`mockup` → `com
 }
 ```
 - Vídeo usa `cenas` com `"duracao"` (s) em cada uma. As transições e o movimento são automáticos.
+- Ajustes por cena de vídeo (os mesmos da linha do tempo do Estúdio; **preserve-os** ao editar um spec que já os tenha):
+  - `"transicao"`: `cortina | lateral | circulo | corte` (sem o campo, alterna sozinho).
+  - `"sons"`: `[{ "em": 1.2, "efeito": "whoosh | pop | ding | click" }]`, em segundos da cena.
+  - `"ajustes"`: `{ "titulo": { "x": 5, "y": -3, "escala": 1.2, "giro": 4, "entra": 0.8, "efeito": "sobe | desce | esquerda | direita | cresce | gira | surge | nenhum", "oculto": true } }`. `x`/`y` em % da tela, `entra` em segundos da cena, todos opcionais. Chaves: `topo, eyebrow, titulo, texto, produto, item, selo, preco, cta, faixa, num, deco, estrela`; o 2º do mesmo tipo é `item:1`, o 3º `item:2`.
 - Narração: `"fala"` em cada cena (ElevenLabs). Gera áudio, alonga a cena e legenda palavra a palavra. A fala fica em cache: regravar não paga de novo.
 - `"formato": ["story", "quadrado"]` gera o mesmo conteúdo em vários formatos.
 - `*palavra*` no título vira destaque na cor de acento. Use em 1 ou 2 palavras, nunca na frase toda.
@@ -109,6 +113,8 @@ Quem não programa usa o Estúdio no navegador (`node estudio/servidor.mjs`, ata
 Campos: `cliente`, `nome`, `produto`, `personagem`, `referencia?`, `provedor?` (runway, google, hailuo, fal, higgsfield), `modelo?`, `voz?`, `musica?`, `legendas?`, `cenas: [{fala, cena, clip?}]`, `cartela?`, `legenda`, `hashtags`. Uma `cena` com `clip` usa um vídeo pronto (gravado pelo cliente) em vez de gerar. Tudo o que é pago fica em cache em `partes/`. Na conta gratuita do ElevenLabs só as vozes padrão (Sarah, Laura, Jessica…) funcionam pela API, e elas falam português com o modelo multilíngue.
 
 ## Editor de vídeo
+Reels e stories em vídeo criados pela fábrica abrem em Estúdio → Editor de vídeo → **Vídeos criados pela fábrica** (ou no botão "Editar na linha do tempo" da peça). As mudanças ficam no `spec` do `peca.json`, com `"pendente": true` até o vídeo ser gerado de novo. O resto desta seção é sobre vídeos gravados.
+
 Estúdio → Editor de vídeo. Cada projeto é uma pasta `saida/<cliente>/edicoes/<nome>/`:
 - `projeto.json` guarda a lista de edições.
 - O original nunca é alterado.

@@ -49,6 +49,7 @@ export async function narrar(c, texto, opc = {}) {
   const meta = path.join(dir, `${hash}.json`);
   // Cache: the same line is never paid for twice.
   if (!fs.existsSync(mp3) || !fs.existsSync(meta)) {
+    if (opc.soCache) return null; // preview: never spends credits
     const r = await fetch(`${API}/text-to-speech/${voz}/with-timestamps?output_format=mp3_44100_128`, {
       method: 'POST',
       headers: { 'xi-api-key': chave(c.slug), 'Content-Type': 'application/json' },

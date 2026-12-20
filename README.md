@@ -71,6 +71,7 @@ Os botões de IA usam o Claude Code deste computador em segundo plano (`claude -
 | `/fabrica-conteudo:pauta` | Pesquisa tendências, concorrentes e datas, e propõe ideias com gancho |
 | `/fabrica-conteudo:campanha` | Calendário, todas as peças e agendamento |
 | Estúdio → **Editor de vídeo** | Linha do tempo com a transcrição palavra a palavra: cortes, zoom, textos, efeitos sonoros, legenda e música. Peça por texto ou voz no ponto do vídeo ("corta essa pausa", "zoom aqui") e o Claude aplica; tudo pode ser desfeito |
+| Estúdio → Editor de vídeo → **Vídeos criados pela fábrica** | Linha do tempo com prévia ao vivo dos reels: arraste para mover e aumentar itens, mude quando e como cada um entra, troque imagens, transições, sons, música e duração das cenas. O MP4 só muda em **Gerar vídeo** |
 | `/fabrica-conteudo:editar-video` | Vídeo gravado: corte de silêncio, legenda na fonte da marca, áudio, versões por rede (via ffmpeg-skill) |
 | `/fabrica-conteudo:agendar` | Fila, publicação e agendador do sistema |
 

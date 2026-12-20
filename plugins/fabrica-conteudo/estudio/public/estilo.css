@@ -192,3 +192,24 @@ textarea.inp{resize:vertical;min-height:84px;line-height:1.45}
 .ed-sel{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--ac) 18%,transparent);border-left:2px solid var(--ac);border-right:2px solid var(--ac);pointer-events:none}
 .ed-ph{position:absolute;top:0;bottom:0;width:2px;background:var(--ac);pointer-events:none;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
 @media (max-width:900px){.ed{grid-template-columns:1fr}.ed-palco{position:static}}
+/* montagem: vídeos criados pela fábrica */
+.mo-quadro{position:relative;width:min(100%,calc(50vh*var(--prop,.5625)));aspect-ratio:9/16;margin:0 auto;background:#000;border-radius:var(--r);overflow:hidden}
+.mo .ed-lado{max-height:calc(50vh + 54px);overflow:auto;padding-right:4px}
+.mo-quadro iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none}
+.mo-toque{position:absolute;inset:0;z-index:2;cursor:grab;touch-action:none}
+.mo-caixa{position:absolute;outline:2px solid var(--ac);pointer-events:none}
+.mo-caixa i{position:absolute;right:-8px;bottom:-8px;width:16px;height:16px;background:var(--ac);border:2px solid #fff;border-radius:50%;cursor:nwse-resize;pointer-events:auto}
+.mo-carga{position:absolute;inset:0;z-index:3;display:grid;place-items:center;color:#fff}
+.mo-campos{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+.mo-campos label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.ed-rot button{height:30px;border:0;border-bottom:1px solid var(--linha);background:none;text-align:left;padding:0 10px;font-size:11.5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed-rot button:hover,.ed-rot button.on{background:var(--ac2);color:var(--ac)}
+.mo~.ed-tl{grid-template-columns:112px minmax(0,1fr)}
+.mo~.ed-tl .ed-tl-in{touch-action:pan-y}
+.mo-cena{position:absolute;top:5px;height:28px;border-radius:6px;background:var(--sup2);border:1px solid var(--linha);font-size:11.5px;line-height:26px;padding:0 12px 0 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mo-cena.on{border-color:var(--ac);background:var(--ac2)}
+.mo-cena i{position:absolute;right:0;top:0;bottom:0;width:9px;background:var(--ac);opacity:.5;cursor:ew-resize}
+.mo-cena i:hover{opacity:1}
+.ed-b.mo-item{background:#9333EA;cursor:ew-resize}
+.ed-b.mo-item.off,.ed-b.mo-nova{opacity:.4}
+@media (max-width:900px){.mo .ed-lado{max-height:none}}

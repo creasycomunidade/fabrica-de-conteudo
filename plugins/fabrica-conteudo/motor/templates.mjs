@@ -279,30 +279,57 @@ function fit(sc){
     window.__avisos.push('Cena '+(+sc.dataset.i+1)+': conteúdo não coube mesmo reduzindo o texto. Encurte o texto.');
   box.querySelectorAll('h1').forEach(h=>{if(h.style.fontSize&&parseFloat(h.style.fontSize)<parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u'))*5)window.__avisos.push('Cena '+(+sc.dataset.i+1)+': título longo ficou pequeno.');});
 }
-function cenaTL(sc,dur,video){
-  const tl=gsap.timeline(),q=s=>sc.querySelectorAll(s),E='expo.out';
-  if(video)tl.fromTo(q('.bg'),{scale:1.12},{scale:1,duration:dur+1,ease:'none'},0);
-  tl.from(q('[data-a=deco]'),{scale:0,autoAlpha:0,duration:1.2,ease:E,stagger:.1},0);
-  tl.from(q('[data-a=gigante]'),{xPercent:-12,autoAlpha:0,duration:1.6,ease:E},0);
-  if(video)tl.to(q('[data-a=gigante]'),{xPercent:-58,duration:dur+1,ease:'none'},0);
-  tl.from(q('[data-a=topo]'),{y:-30,autoAlpha:0,duration:.8,ease:E},.05);
-  tl.from(q('[data-a=faixa]'),{xPercent:-110,duration:1,ease:E},.15);
-  if(video)tl.to(q('.faixa .trilha'),{xPercent:-25,duration:dur,ease:'none'},0);
-  tl.from(q('[data-a=eyebrow]'),{x:-30,autoAlpha:0,duration:.8,ease:E},.15);
-  tl.from(q('[data-a=num]'),{yPercent:30,autoAlpha:0,scale:1.25,transformOrigin:'0% 100%',duration:1.1,ease:E},.1);
-  q('[data-a=titulo]').forEach(el=>{
-    const st=SplitText.create(el,{type:'lines,words',mask:'lines',linesClass:'ln'});
-    tl.from(st.words,{yPercent:115,duration:1,ease:E,stagger:.05},.22);
+// Natural entrance of each element: [start, gap between siblings], in seconds of the scene.
+const ENTRADA={deco:[0,.1],gigante:[0,0],topo:[.05,0],faixa:[.15,0],eyebrow:[.15,0],num:[.1,0],titulo:[.22,0],texto:[.6,.1],produto:[.18,0],item:[.65,.13],estrela:[.55,.07],selo:[.8,0],preco:[.85,0],cta:[.95,0],barra:[.5,0]};
+const EFEITOS={sobe:{y:160},desce:{y:-160},esquerda:{x:-260},direita:{x:260},cresce:{scale:0,ease:'back.out(1.8)'},gira:{scale:0,rotation:-90,ease:'back.out(1.8)'},surge:{},nenhum:{duration:.01}};
+// Reads the user's adjustments ("titulo", "item:1"...) into each element before the timeline is built.
+const rotulo=el=>{const d=document.createElement('div');d.innerHTML=el.innerHTML.replace(/<img[^>]*>/g,'').replace(/</g,' <');return d.textContent.trim().replace(/\\s+/g,' ').slice(0,40);};
+function mapear(sc,ajustes){
+  const n={},itens=[];
+  sc.querySelectorAll('[data-a]').forEach(el=>{
+    const nome=el.dataset.a,b=ENTRADA[nome]||[0,0],pai=el.parentElement.closest('[data-a="'+nome+'"]');
+    const c=n[nome]=n[nome]||{i:0,k:0},nat=b[0]+b[1]*c.i++;
+    if(pai){el.__a=pai.__a;el.__ini=pai.__a.entra??nat;return;}
+    const chave=c.k?nome+':'+c.k:nome;c.k++;
+    el.__a=ajustes[chave]||{};el.__ini=el.__a.entra??nat;el.dataset.chave=chave;
+    itens.push({cena:+sc.dataset.i,chave,nome,entra:el.__ini,texto:rotulo(el)});
   });
-  tl.from(q('[data-a=texto]'),{y:26,autoAlpha:0,duration:.9,ease:E,stagger:.1},.6);
-  tl.from(q('[data-a=produto]'),{y:160,scale:.84,rotation:-6,autoAlpha:0,duration:1.3,ease:E},.18);
-  if(video)tl.to(q('[data-a=produto] .flutua'),{y:-22,rotation:1.8,duration:Math.max(dur-.6,1),ease:'sine.inOut'},.9);
-  tl.from(q('[data-a=item]'),{x:-60,autoAlpha:0,duration:.8,ease:E,stagger:.13},.65);
-  tl.from(q('[data-a=estrela]'),{scale:0,rotation:-40,duration:.6,ease:'back.out(3)',stagger:.07},.55);
-  tl.from(q('[data-a=selo]'),{scale:0,rotation:-60,duration:.9,ease:'back.out(2.2)'},.8);
-  tl.from(q('[data-a=preco]'),{y:40,autoAlpha:0,duration:.9,ease:E},.85);
-  tl.from(q('[data-a=cta]'),{y:44,autoAlpha:0,duration:.9,ease:E},.95);
-  if(video)tl.to(q('[data-a=cta]'),{scale:1.06,duration:.5,ease:'sine.inOut',yoyo:true,repeat:Math.max(0,Math.floor((dur-2)/.5)-1)},1.9);
+  return itens;
+}
+// Individual CSS properties compose with the transform GSAP animates, so the entrance still plays.
+function posicionar(el,a){
+  el.style.translate=(a.x||a.y)?((a.x||0)*innerWidth/100)+'px '+((a.y||0)*innerHeight/100)+'px':'';
+  el.style.scale=a.escala&&a.escala!==1?a.escala:'';
+  el.style.rotate=a.giro?a.giro+'deg':'';
+  el.style.clipPath=a.oculto?'inset(50%)':'';
+}
+function cenaTL(sc,dur,video){
+  const tl=gsap.timeline(),q=s=>[...sc.querySelectorAll(s)],E='expo.out';
+  const padrao=nome=>q('[data-a='+nome+']').filter(el=>!EFEITOS[el.__a.efeito]);
+  const entra=(nome,vars)=>{const els=padrao(nome);if(els.length)tl.from(els,{...vars,stagger:(i,el)=>el.__ini},0);};
+  q('[data-a]').filter(el=>EFEITOS[el.__a.efeito]&&el.dataset.chave).forEach(el=>tl.from(el,{autoAlpha:0,duration:.9,ease:E,...EFEITOS[el.__a.efeito]},el.__ini));
+  if(video)tl.fromTo(q('.bg'),{scale:1.12},{scale:1,duration:dur+1,ease:'none'},0);
+  entra('deco',{scale:0,autoAlpha:0,duration:1.2,ease:E});
+  entra('gigante',{xPercent:-12,autoAlpha:0,duration:1.6,ease:E});
+  if(video)tl.to(q('[data-a=gigante]'),{xPercent:-58,duration:dur+1,ease:'none'},0);
+  entra('topo',{y:-30,autoAlpha:0,duration:.8,ease:E});
+  entra('faixa',{xPercent:-110,duration:1,ease:E});
+  if(video)tl.to(q('.faixa .trilha'),{xPercent:-25,duration:dur,ease:'none'},0);
+  entra('eyebrow',{x:-30,autoAlpha:0,duration:.8,ease:E});
+  entra('num',{yPercent:30,autoAlpha:0,scale:1.25,transformOrigin:'0% 100%',duration:1.1,ease:E});
+  padrao('titulo').forEach(el=>{
+    const st=SplitText.create(el,{type:'lines,words',mask:'lines',linesClass:'ln'});
+    tl.from(st.words,{yPercent:115,duration:1,ease:E,stagger:.05},el.__ini);
+  });
+  entra('texto',{y:26,autoAlpha:0,duration:.9,ease:E});
+  entra('produto',{y:160,scale:.84,rotation:-6,autoAlpha:0,duration:1.3,ease:E});
+  if(video)q('[data-a=produto] .flutua').forEach(f=>tl.to(f,{y:-22,rotation:1.8,duration:Math.max(dur-.6,1),ease:'sine.inOut'},f.closest('[data-a=produto]').__ini+.72));
+  entra('item',{x:-60,autoAlpha:0,duration:.8,ease:E});
+  entra('estrela',{scale:0,rotation:-40,duration:.6,ease:'back.out(3)'});
+  entra('selo',{scale:0,rotation:-60,duration:.9,ease:'back.out(2.2)'});
+  entra('preco',{y:40,autoAlpha:0,duration:.9,ease:E});
+  entra('cta',{y:44,autoAlpha:0,duration:.9,ease:E});
+  if(video)q('[data-a=cta]').forEach(el=>tl.to(el,{scale:1.06,duration:.5,ease:'sine.inOut',yoyo:true,repeat:Math.max(0,Math.floor((dur-2)/.5)-1)},el.__ini+.95));
   tl.from(q('[data-a=barra] i'),{scaleX:0,transformOrigin:'0 50%',duration:.7,ease:E,stagger:.05},.5);
   return tl;
 }
@@ -313,11 +340,15 @@ window.__build=async function(cfg){
   const cenas=[...document.querySelectorAll('.cena')];
   cenas.forEach(fit);
   document.querySelectorAll('.conteudo,.cardlist').forEach(e=>{e.scrollTop=0;});window.scrollTo(0,0);
-  const tl=gsap.timeline({paused:true});let t=0;
+  const itens=cenas.flatMap((sc,i)=>mapear(sc,cfg.ajustes[i]));
+  const tl=gsap.timeline({paused:true});let t=0;const inicios=[];
   cenas.forEach((sc,i)=>{
-    const d=cfg.duracoes[i];
-    if(cfg.video&&i>0){
-      const de=['inset(100% 0% 0% 0%)','inset(0% 0% 0% 100%)','circle(0% at 50% 60%)'][i%3];
+    const d=cfg.duracoes[i],tr=cfg.transicoes[i]||['cortina','lateral','circulo'][i%3];
+    inicios.push(cfg.video&&i>0&&tr!=='corte'?t-.15:t); // when the scene's own clock starts
+    if(cfg.video&&i>0&&tr==='corte'){
+      tl.set(cenas[i-1],{autoAlpha:0},t);tl.set(sc,{autoAlpha:1},t);tl.add(cenaTL(sc,d,true),t);
+    }else if(cfg.video&&i>0){
+      const de={cortina:'inset(100% 0% 0% 0%)',lateral:'inset(0% 0% 0% 100%)',circulo:'circle(0% at 50% 60%)'}[tr];
       const ate=de.startsWith('circle')?'circle(150% at 50% 60%)':'inset(0% 0% 0% 0%)';
       tl.set(sc,{autoAlpha:1},t-.45);
       tl.fromTo(sc,{clipPath:de},{clipPath:ate,duration:.8,ease:'expo.inOut',immediateRender:false},t-.45);
@@ -336,8 +367,12 @@ window.__build=async function(cfg){
       tl.set(el,{autoAlpha:1},g.ini);tl.fromTo(el,{scale:.86},{scale:1,duration:.18,ease:'back.out(3)',immediateRender:false},g.ini);tl.set(el,{autoAlpha:0},g.fim);
     });
   }
+  const mexidos=[...document.querySelectorAll('[data-chave]')].filter(el=>Object.keys(el.__a).length);
+  // The first pass makes GSAP clear translate/scale/rotate, so it has to happen before they are set.
+  if(mexidos.length)tl.progress(1,true).progress(0,true);
+  mexidos.forEach(el=>posicionar(el,el.__a));
   window.TL=tl;
-  return {duracao:t,avisos:window.__avisos};
+  return {duracao:t,avisos:window.__avisos,inicios,itens};
 };
 `;
 
@@ -456,5 +491,5 @@ export function pagina(c, itens, { w, h, formato, video, so, legendas }) {
 <style>${tokens(c, w)}${CSS}html,body{width:${w}px;height:${h}px}</style>
 <script>${GSAP}</script><script>${RUNTIME}</script></head>
 <body class="fmt-${formato} ${video ? 'video tipo-video' : ''} ${legendas?.length ? 'com-legendas' : ''}">${body}</body></html>`;
-  return { html, cfg: { video, duracoes: idx.map(i => itens[i].duracao ?? 3), fontes: FAMILIAS(c), legendas: legendas || [] } };
+  return { html, cfg: { video, duracoes: idx.map(i => itens[i].duracao ?? 3), ajustes: idx.map(i => itens[i].ajustes || {}), transicoes: idx.map(i => itens[i].transicao || ''), fontes: FAMILIAS(c), legendas: legendas || [] } };
 }

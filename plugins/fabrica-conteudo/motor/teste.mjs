@@ -1,12 +1,13 @@
 // Autoteste + vitrine: cria a marca fictícia "lumina" e gera uma peça de cada layout, um carrossel e um reel.
 //   node motor/teste.mjs            tudo (~2 min)
 //   node motor/teste.mjs rapido     só 1 post (para conferir a instalação)
+//   node motor/teste.mjs ajustes    só os ajustes da linha do tempo (segundos)
 import fs from 'node:fs';
 import assert from 'node:assert';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { p, salvarJson, findBrowser } from './lib.mjs';
-import { renderizar } from './render.mjs';
+import { renderizar, previa } from './render.mjs';
 
 const dir = p('clientes', 'lumina');
 if (!fs.existsSync(path.join(dir, 'marca.json'))) {
@@ -78,17 +79,37 @@ const pecas = [
     { layout: 'cta', produto: 'serum', titulo: 'Sua pele\n*agradece*', cta: 'Link na bio', duracao: 2.8 }] },
 ];
 
+// Timeline adjustments: position, entrance time and transition must survive GSAP's first pass and a rewind.
+async function testarAjustes(browser) {
+  const r = await previa({ cliente: L, tipo: 'reel', cenas: [{ layout: 'impacto', titulo: 'Um', duracao: 2 }, { layout: 'hero', produto: 'serum', titulo: 'Dois', eyebrow: 'Novo', duracao: 3, transicao: 'corte', ajustes: { produto: { x: 10, escala: 1.5 }, eyebrow: { entra: 1.5 }, titulo: { oculto: true } } }] });
+  const page = await browser.newPage();
+  await page.setViewport({ width: r.w, height: r.h });
+  await page.setContent(r.html, { waitUntil: 'load', timeout: 30000 }).catch(() => {});
+  const x = await page.evaluate(async cfg => {
+    const { inicios, itens } = await window.__build(cfg);
+    const el = k => document.querySelector(`.cena[data-i="1"] [data-chave="${k}"]`);
+    const op = t => { window.TL.seek(t, false); return +getComputedStyle(el('eyebrow')).opacity; };
+    const opac = [op(3.4), op(4.6), op(1), op(3.4)];
+    window.TL.seek(4.5, false);
+    return { inicios, opac, entra: itens.find(i => i.cena === 1 && i.chave === 'eyebrow').entra, pos: [el('produto').style.translate, el('produto').style.scale], oculto: el('titulo').style.clipPath };
+  }, r.cfg);
+  await page.close();
+  assert.deepEqual(x, { inicios: [0, 2], opac: [0, 1, 0, 0], entra: 1.5, pos: ['108px', '1.5'], oculto: 'inset(50%)' });
+  console.log('✓ ajustes da linha do tempo');
+}
+
 const rapido = process.argv[2] === 'rapido';
 const t0 = Date.now();
 const browser = await puppeteer.launch({ executablePath: findBrowser(), headless: true, args: ['--hide-scrollbars', '--force-color-profile=srgb', '--font-render-hinting=none'] });
 const feitos = [];
 try {
-  for (const spec of rapido ? pecas.slice(0, 1) : pecas) {
+  if (process.argv[2] !== 'rapido') await testarAjustes(browser);
+  for (const spec of process.argv[2] === 'ajustes' ? [] : rapido ? pecas.slice(0, 1) : pecas) {
     const r = await renderizar(spec, { browser });
     for (const a of r.arquivos) assert(fs.statSync(path.join(r.dir, a)).size > 20000, `${a} vazio`);
     feitos.push(r);
     console.log(`✓ ${path.basename(r.dir)} (${r.arquivos.length} arquivo(s))${r.avisos.length ? ' · avisos: ' + r.avisos.join(' | ') : ''}`);
   }
 } finally { await browser.close(); }
-if (!rapido) assert.deepEqual(feitos.filter(r => r.tipo === 'carrossel').map(r => r.arquivos.length), [5, 6]);
+if (!process.argv[2]) assert.deepEqual(feitos.filter(r => r.tipo === 'carrossel').map(r => r.arquivos.length), [5, 6]);
 console.log(`OK em ${((Date.now() - t0) / 1000).toFixed(0)}s → ${p(S)}`);

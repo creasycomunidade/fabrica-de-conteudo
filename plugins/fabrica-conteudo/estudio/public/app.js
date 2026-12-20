@@ -1,4 +1,6 @@
 // Estúdio da Fábrica de Conteúdo — interface (sem frameworks).
+import { telaMontagem } from './montagem.js';
+export { $, $$, S, P, esc, ico, pintarIcones, api, aviso, falhou, enviar, acompanhar, tela, slideHtml, lerSlides, fmtT, carregarClientes };
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -257,7 +259,7 @@ function slideHtml(s, i, total, video, produtos) {
     <span class="ferr"><button class="icobtn" data-acao="subir" title="Mover para cima">${ico('cima')}</button><button class="icobtn" data-acao="descer" title="Mover para baixo">${ico('baixo')}</button><button class="icobtn" data-acao="duplicar" title="Duplicar">${ico('duplicar')}</button><button class="icobtn" data-acao="remover" title="Remover" ${total < 2 ? 'disabled' : ''}>${ico('lixo')}</button></span></summary>
     <div class="corpo">
       <div class="grade g2"><label class="campo">Modelo<select class="inp" data-k="layout" data-s="${i}">${Object.entries(LAYOUTS).map(([k, n]) => `<option value="${k}" ${k === lay ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      <label class="campo">Produto<select class="inp" data-k="produto" data-s="${i}"><option value="">Nenhum</option>${produtos.map(p => `<option value="${esc(p.chave)}" ${p.chave === s.produto ? 'selected' : ''}>${esc(p.nome || p.chave)}</option>`).join('')}</select></label></div>
+      <label class="campo">Produto<select class="inp" data-k="produto" data-s="${i}"><option value="">Nenhum</option>${produtos.map(p => `<option value="${esc(p.chave)}" ${p.chave === s.produto ? 'selected' : ''}>${esc(p.nome || p.chave)}</option>`).join('')}${s.produto && !produtos.some(p => p.chave === s.produto) ? `<option value="${esc(s.produto)}" selected>Imagem enviada</option>` : ''}</select></label></div>
       ${['eyebrow', 'titulo', 'texto', 'cta'].map(k => campoHtml(s, k, i, produtos)).join('')}
       ${extras}
       ${video ? `<div class="grade g2">${campoHtml(s, 'duracao', i)}</div>${campoHtml(s, 'fala', i)}` : ''}
@@ -297,9 +299,10 @@ async function telaPeca(q) {
   const palco = () => { const u = pc.arquivosUrl[atual]; return ehVideo(u) ? `<video src="${esc(u)}" controls playsinline></video>` : `<img src="${esc(u)}?v=${Date.now()}" alt="">`; };
   const desenhar = () => {
     tela.innerHTML = `<div class="cab"><div><a class="sub" href="#/pecas">${ico('voltar')} Peças</a><h1 style="margin-top:6px">${esc(pc.pasta.split('/').pop().replace(/^\d{4}-\d{2}-\d{2}-/, ''))}</h1><p class="sub">${esc(TIPOS[pc.tipo] || pc.tipo)} · ${esc(dados.nome || pc.cliente)}${pc.avisos?.length ? ` · <span class="tag falta">${pc.avisos.length} aviso(s)</span>` : ''}</p></div>
-      ${pc.tipo === 'edicao' ? `<a class="btn" href="#/editor?pasta=${encodeURIComponent(pc.pasta)}">${ico('tesoura')}Abrir no editor</a>` : ''}<button class="btn perigo" id="excluir">${ico('lixo')}Excluir</button></div>
+      ${pc.tipo === 'edicao' ? `<a class="btn" href="#/editor?pasta=${encodeURIComponent(pc.pasta)}">${ico('tesoura')}Abrir no editor</a>` : ''}${ehV && pc.spec?.cenas ? `<a class="btn" href="#/montagem?pasta=${encodeURIComponent(pc.pasta)}">${ico('tesoura')}Editar na linha do tempo</a>` : ''}<button class="btn perigo" id="excluir">${ico('lixo')}Excluir</button></div>
     <div class="editor"><div class="palco"><div class="tela-peca" id="palco">${palco()}</div>
       ${pc.arquivosUrl.length > 1 ? `<div class="miniaturas">${pc.arquivosUrl.map((u, i) => ehVideo(u) ? `<span class="chip ${i === atual ? 'on' : ''}" data-m="${i}">${ico('video')} ${esc(pc.arquivos[i])}</span>` : `<img src="${esc(u)}?v=${Date.now()}" data-m="${i}" class="${i === atual ? 'on' : ''}" alt="Slide ${i + 1}">`).join('')}</div>` : ''}
+      ${pc.pendente ? '<div class="nota">Há mudanças que ainda não estão no vídeo. Gere o vídeo de novo para aplicar.</div>' : ''}
       ${pc.avisos?.length ? `<div class="nota">${pc.avisos.map(esc).join('<br>')}</div>` : ''}</div>
     <div><div class="abas">${abas.map(([k, n]) => `<button data-aba="${k}" class="${k === aba ? 'on' : ''}">${n}</button>`).join('')}</div><div id="painel"></div></div></div>`;
     pintarIcones(tela);
@@ -466,7 +469,8 @@ const novoId = () => `e${Date.now().toString(36)}${Math.random().toString(36).sl
 async function telaEditorLista() {
   tela.innerHTML = `<div class="cab"><div><h1>Editor de vídeo</h1><p class="sub">Mande o vídeo gravado. A fábrica transcreve cada palavra e você edita na linha do tempo, clicando ou pedindo por texto e voz: "corta essa pausa", "zoom aqui", "coloca um whoosh".</p></div></div>
     <div class="soltar" id="zona">${ico('upload')}<div><b>Arraste o vídeo aqui</b> ou clique para escolher (MP4 ou MOV)</div></div>
-    <div class="cab" style="margin:30px 0 14px"><h2>Projetos</h2></div><div class="grade auto" id="lista"><div class="sub">Carregando…</div></div>`;
+    <div class="cab" style="margin:30px 0 14px"><h2>Projetos</h2></div><div class="grade auto" id="lista"><div class="sub">Carregando…</div></div>
+    <div id="daFabrica"></div>`;
   pintarIcones(tela);
   zonaSoltar($('#zona'), 'video/*', async ([f]) => {
     try {
@@ -476,6 +480,11 @@ async function telaEditorLista() {
       acompanhar(job, { titulo: 'Preparando o vídeo (transcrição no seu computador)', aoTerminar: j => { if (j.status === 'ok') location.hash = `#/editor?pasta=${encodeURIComponent(j.resultado.pasta)}`; } });
     } catch (e) { falhou(e); }
   });
+  api(`/api/pecas?cliente=${S.cliente}`).then(pcs => {
+    const vs = pcs.filter(p => ['reel', 'story-video'].includes(p.tipo)), el = $('#daFabrica');
+    if (!vs.length || !el) return;
+    el.innerHTML = `<div class="cab" style="margin:30px 0 14px"><div><h2>Vídeos criados pela fábrica</h2><p class="sub">Mude tempo, posição, imagens, efeitos e sons de cada cena.</p></div></div><div class="grade auto">${vs.map(p => cardPeca(p).replace('#/peca?', '#/montagem?')).join('')}</div>`;
+  }).catch(falhou);
   const ps = await api(`/api/editor/projetos?cliente=${S.cliente}`);
   $('#lista').innerHTML = ps.length ? ps.map(p => `<a class="peca" href="#/editor?pasta=${encodeURIComponent(p.pasta)}"><div class="thumb">${p.capa ? `<img src="${esc(p.capa)}" alt="">` : `<video src="${esc(p.video)}#t=0.5" muted preload="metadata"></video>`}<span class="selo">Edição</span></div><div class="info"><b>${esc(p.nome.replace(/^\d{4}-\d{2}-\d{2}-/, ''))}</b><span>${fmtT(p.duracao)} · ${p.edicoes} edição(ões) · ${quando(p.alterado)}</span></div></a>`).join('')
     : `<div class="card vazio" style="grid-column:1/-1">Nenhum projeto ainda.</div>`;
@@ -948,7 +957,7 @@ async function render() {
   const q = new URLSearchParams(qs || '');
   const partes = caminho.split('/').filter(Boolean);
   const r = partes[0] || 'inicio';
-  $$('#menu a').forEach(a => a.classList.toggle('on', a.dataset.r === (r === 'peca' ? 'pecas' : r)));
+  $$('#menu a').forEach(a => a.classList.toggle('on', a.dataset.r === ({ peca: 'pecas', montagem: 'editor' }[r] || r)));
   $('#modal').hidden = true; $('#modal .caixa').innerHTML = ''; // tasks keep running; the sidebar button reopens them
   tela.innerHTML = '<div class="sub">Carregando…</div>';
   try {
@@ -959,6 +968,7 @@ async function render() {
     else if (r === 'videos') await telaVideos();
     else if (r === 'videoia') await telaVideoIA();
     else if (r === 'editor') await telaEditor(q);
+    else if (r === 'montagem') await telaMontagem(q);
     else if (r === 'audios') await telaAudios();
     else if (r === 'roteiros') await telaRoteiros(q);
     else if (r === 'clientes' && partes[1]) await telaCliente(partes[1], q);
