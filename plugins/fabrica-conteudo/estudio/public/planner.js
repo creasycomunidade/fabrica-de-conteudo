@@ -22,6 +22,11 @@ function pedirLogin(el, p, aoEntrar) {
 async function comLogin(el, fn) {
   try { await fn(); } catch (e) {
     if (!el.isConnected) return;
+    if (/^Seu plano do Planner/.test(e.message)) {
+      const p = await api('/api/planner').catch(() => ({}));
+      if (el.isConnected) el.innerHTML = `<div class="card vazio"><h2>Este recurso não está no seu plano</h2><p class="sub">${esc(e.message)} Seu conteúdo continua como está.</p>${p.porta ? `<div class="linha" style="justify-content:center;margin-top:14px"><a class="btn" href="http://${location.hostname}:${p.porta}/pricing" target="_blank" rel="noopener">Ver planos</a></div>` : ''}</div>`;
+      return;
+    }
     if (!semLogin(e)) { el.innerHTML = `<div class="card vazio"><h2>O Planner não respondeu</h2><p class="sub">${esc(e.message)}</p></div>`; return; }
     const p = await api('/api/planner');
     if (el.isConnected) pedirLogin(el, p, () => { el.innerHTML = '<div class="sub">Carregando…</div>'; comLogin(el, fn); });

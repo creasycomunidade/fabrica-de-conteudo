@@ -6,11 +6,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { criarPonte } from './ponte.mjs';
-import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost, painel, listarGrupos, legendas, programacoes, acaoProgramacao, lerPlanilha, enviarPlanilha, melhorHorario, uso, chamados, lerChamado, criarChamado, responderChamado } from '../motor/planner.mjs';
+import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost, painel, listarGrupos, legendas, programacoes, acaoProgramacao, lerPlanilha, enviarPlanilha, melhorHorario, lerMarca, uso, chamados, lerChamado, criarChamado, responderChamado } from '../motor/planner.mjs';
 
 const ouvir = s => new Promise(ok => s.listen(0, '127.0.0.1', () => ok(s.address().port)));
 const ID = 'a'.repeat(32), excluidos = [];
-let visto, modo = 'ok', salvos = [], ligada = true, acoes = [];
+let visto, modo = 'ok', salvos = [], ligada = true, acoes = [], semPlano;
 const arr = v => [v, { s: 'arr' }], q = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 const agora = () => { const d = new Date(Date.now() + 6e5); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
 let composer = { account_ids: arr([]), caption: '', media_items: arr([]), schedule_slots: arr([agora()]) };
@@ -50,6 +50,7 @@ const falso = http.createServer((req, res) => {
       if (!/page=1$|schedules$/.test(req.url)) return res.end('');
       return res.end(`<div wire:snapshot="${q(JSON.stringify({ data: {}, memo: { name: 'x.rss-schedule-index' } }))}"></div><script data-csrf="tk" data-update-uri="${A}/lw/update"></script><div wire:key="rss-row-3" class="z"><span class="schedule-feed-icon"><i class="fa-light fa-rss"></i></span><h2><a href="${A}/portal/rss-schedules/${ID}/edit" wire:navigate>Blog &amp; cia</a></h2><p>site.com</p><span class="schedule-mode"><i></i>Criar rascunhos</span> <span class="schedule-feed-status" data-tone="success"><span></span>${ligada ? 'Ativado' : 'Pausado'}</span> </div> <div class="schedule-feed-body"><div class="schedule-weekdays"><span class="is-selected">Seg.</span><span class="">Terça</span><span class="is-selected">Quarta</span></div><div class="schedule-time-slots"><span><i></i>09:00</span></div><section class="schedule-next-run"><h3>Próxima</h3><strong>02 Feb 2027, 09:00</strong></section></div><div class="schedule-feed-notice" data-tone="x"><i></i><span>Aguardando.</span></div><div class="schedule-outcomes"> <span><strong>1</strong>R</span><span><strong>0</strong>P</span><span><strong>2</strong>F</span><span><strong>0</strong>X</span> </div><button wire:click="toggleSchedule('${ID}')"></button></div>`);
     }
+    if (req.url === '/portal/watermark') { res.writeHead(semPlano, semPlano === 403 ? { 'X-Plan-Upgrade': 'watermark' } : {}); return res.end('x'); }
     if (/^\/portal\/(credits|activity|support)/.test(req.url)) {
       const tabela = l => `<table><thead><tr><th>x</th></tr></thead><tbody class="z">${l}</tbody></table>`, comp = n => `<div wire:snapshot="${q(JSON.stringify({ data: {}, memo: { name: n } }))}"></div><script data-csrf="tk" data-update-uri="${A}/lw/update"></script>`;
       res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -148,6 +149,8 @@ try {
   await acaoProgramacao(local, 'rss', ID, 'desligar'); assert.deepEqual(acoes, [ID]); assert.equal(ligada, false);
   await assert.rejects(acaoProgramacao(local, 'rss', ID, 'constructor'), /inválida/);
   assert.deepEqual(await melhorHorario(local, ['7']), [{ dia: 'wed', hora: '09:00', motivo: 'Com base em 2 postagens.' }]);
+  for (semPlano of [403, 404]) await assert.rejects(lerMarca(local, ''), e => e.status === 403 && /^Seu plano do Planner não inclui/.test(e.message));
+  semPlano = 500; await assert.rejects(lerMarca(local, ''), /não respondeu/);
   assert.deepEqual(await uso(local), { usados: 13, restante: 'Ilimitado', creditos: [{ acao: 'Melhor momento', creditos: 2, quando: '2026-12-21T18:54' }], atividades: [{ evento: 'Portal X', descricao: 'Created & saved.', quando: '2026-12-21T18:51' }] });
   const ch = { id: ID, titulo: 'Novo', resumo: 'Resumo', status: 'Abrir', aberto: true, novo: true, quando: '2026-11-03T04:30' };
   assert.deepEqual(await chamados(local), { categorias: { 1: 'Ajuda' }, itens: [ch, { ...ch, titulo: 'Velho', status: 'Resolvido', aberto: false, novo: false }] });

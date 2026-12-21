@@ -105,9 +105,13 @@ const ps = s => [...s.matchAll(/<p\b[^>]*>(.*?)<\/p>/gs)].map(m => texto(m[1]));
 const REDES = { 'square-facebook': 'facebook', facebook: 'facebook', 'x-twitter': 'x', instagram: 'instagram', linkedin: 'linkedin', tiktok: 'tiktok' };
 const rede = s => { const c = s.match(/fa-brands fa-([a-z-]+)/)?.[1]; return REDES[c] || c || ''; };
 const midia = s => s.match(/\/portal\/files\/([A-Za-z0-9]{32})\/preview/)?.[1] || null;
+// The Planner refuses a page the plan does not include with the X-Plan-Upgrade header; older versions only answer 404.
+// A 404 on one item (32-character id) is a real "not found".
+const semPlano = (r, rota) => { if (r.headers.has('X-Plan-Upgrade') || r.status === 404 && !/\/\w{32}(\/|$)/.test(rota)) throw erro('Seu plano do Planner não inclui este recurso. Para usar, mude para um plano que tenha ele.', 403); };
 async function pagina(base, rota) {
   const r = await fetch(base + rota, { headers: { 'X-Fabrica': '1' }, signal: AbortSignal.timeout(60000) });
   if (new URL(r.url).pathname === '/login') throw Object.assign(new Error(`O Planner pediu login. ${LOGIN}`), { status: 401 });
+  semPlano(r, rota);
   if (!r.ok) throw new Error(`O Planner não respondeu (${r.status}). Tente de novo.`);
   return r.text();
 }
@@ -229,6 +233,7 @@ async function biblioteca(base, pagina, busca) {
   const r = await fetch(`${base}/portal/files/picker/media?${q}`, { headers: { 'X-Fabrica': '1', Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
   const j = await r.json().catch(() => null);
   if (r.status === 401 || new URL(r.url).pathname === '/login') throw Object.assign(new Error(`O Planner pediu login. ${LOGIN}`), { status: 401 });
+  semPlano(r, '/portal/files');
   if (!r.ok || !Array.isArray(j?.data)) throw new Error(TELA);
   return j;
 }
