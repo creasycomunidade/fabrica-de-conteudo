@@ -396,6 +396,48 @@ export async function enviarPlanilha(base, { linhas, ids, campanha, rotulos }, l
   return { feitos, recusados };
 }
 
+// ---------- uso, atividade e suporte ----------
+const linhasTabela = t => (t.match(/<tbody\b[^>]*>(.*?)<\/tbody>/s)?.[1] || '').split(/<tr\b/).slice(1).map(l => l.split(/<td\b/).slice(1).map(c => `<${c}`));
+const DATA_HORA = /\d{4}-\d\d-\d\d \d\d:\d\d/;
+const quandoDe = c => texto(c).match(DATA_HORA)?.[0].replace(' ', 'T') || '';
+// shortcut: only the first page of each list (the most recent), upgrade if someone needs older entries here
+export async function uso(base) {
+  const [c, a] = await Promise.all([pagina(base, '/portal/credits'), pagina(base, '/portal/activity')]);
+  const t = texto(c.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ''));
+  return {
+    usados: +(t.match(/Créditos usados (\d+)/)?.[1] ?? NaN) || 0, restante: t.match(/Restante (\S+)/)?.[1] || '',
+    creditos: linhasTabela(c).filter(l => l.length > 5 && quandoDe(l[5])).map(l => ({ acao: ps(l[0])[0], creditos: +texto(l[1]) || 0, quando: quandoDe(l[5]) })),
+    atividades: linhasTabela(a).filter(l => l.length > 4 && quandoDe(l[4])).map(l => ({ evento: ps(l[0])[0], descricao: ps(l[1])[0] || '', quando: quandoDe(l[4]) })),
+  };
+}
+const suporte = base => componente(base, '/portal/support', 'portal-support-index');
+const chamado = (base, id) => { if (!/^\w{32}$/.test(id || '')) throw erro('Chamado inválido.'); return componente(base, `/portal/support/${id}`, 'portal-support-show'); };
+export async function chamados(base) {
+  const { t } = await suporte(base);
+  return {
+    categorias: opcoesDe(t, 'cateId'),
+    itens: linhasTabela(t).filter(l => l.length > 3 && /\/portal\/support\/\w{32}/.test(l[3])).map(l => {
+      const [titulo, resumo = ''] = ps(l[0]), selos = [...l[1].matchAll(/<span\b[^>]*>(.*?)<\/span>/gs)].map(m => texto(m[1]));
+      return { id: l[3].match(/\/portal\/support\/(\w{32})/)[1], titulo, resumo, status: selos.at(-1) || '', aberto: l[3].includes('resolveTicket('), novo: /<\/p>\s*(?:<!--.*?-->\s*)*<span/s.test(l[0].slice(0, l[0].indexOf('font-mono'))), quando: quandoDe(l[2]) };
+    }),
+  };
+}
+const paragrafos = s => html(s.replace(/\s*<br\b[^>]*>\s*|<\/(p|div|li)>/g, '\n').replace(/<[^>]*>/g, '')).split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+export async function lerChamado(base, id) {
+  const { t } = await chamado(base, id);
+  return {
+    id, titulo: texto(t.match(/<h1\b[^>]*>(.*?)<\/h1>/s)?.[1] || ''), aberto: t.includes('wire:submit="sendReply"'),
+    mensagens: t.split('relative flex gap-4').slice(1).map(m => m.split(/<form\b|<aside\b/)[0]).map(m => {
+      const p = ps(m), corpo = m.match(/(?:whitespace-pre-line|html-editor-surface)[^"]*"(?:\s+[\w:-]+="[^"]*")*\s*>(.*)/s)?.[1].replace(/<[^>]*$/, '') || ''; // classes there contain ">", and the piece ends inside a tag
+      return { autor: p[0] || '', quando: quandoDe(p[1] || ''), texto: paragrafos(corpo) };
+    }),
+  };
+}
+export const criarChamado = async (base, { categoria, assunto, detalhes }) => conferir(await (await suporte(base)).chamar('createTicket', [], { cateId: String(categoria || ''), title: String(assunto || ''), content: String(detalhes || '') }));
+// The reply field takes HTML: the text goes in escaped.
+export const responderChamado = async (base, id, t) => { if (!String(t || '').trim()) throw erro('Escreva a resposta.'); return conferir(await (await chamado(base, id)).chamar('sendReply', [], { comment: String(t).trim().split(/\r?\n/).map(l => `<p>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') || '<br>'}</p>`).join('') })); };
+export const resolverChamado = async (base, id) => conferir(await (await chamado(base, id)).chamar('resolveTicket'));
+
 export async function sair(base) {
   const t = await pagina(base, '/portal/publishing/drafts');
   await fetch(`${base}/logout`, { method: 'POST', headers: { 'X-Fabrica': '1', 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ _token: t.match(/data-csrf="([^"]+)"/)?.[1] || '' }) });

@@ -644,6 +644,12 @@ rota('POST', '/api/planner/programacoes/:tipo/:id/:acao', async (req, b, { tipo,
 rota('POST', '/api/planner/rss-previa', async (req, b) => mp('previaRss', b));
 rota('POST', '/api/planner/instrucoes', async (req, b) => mp('criarInstrucao', b.texto));
 rota('DELETE', '/api/planner/instrucoes/:id', async (req, b, { id }) => mp('excluirInstrucao', id));
+rota('GET', '/api/planner/uso', async () => mp('uso'));
+rota('GET', '/api/planner/suporte', async () => mp('chamados'));
+rota('POST', '/api/planner/suporte', async (req, b) => mp('criarChamado', b));
+rota('GET', '/api/planner/suporte/:id', async (req, b, { id }) => mp('lerChamado', id));
+rota('POST', '/api/planner/suporte/:id/responder', async (req, b, { id }) => mp('responderChamado', id, b.texto));
+rota('POST', '/api/planner/suporte/:id/resolver', async (req, b, { id }) => mp('resolverChamado', id));
 rota('GET', '/api/planner/horarios', async req => mp('melhorHorario', (qs(req, 'contas') || '').split(',').filter(x => /^\d+$/.test(x))));
 rota('POST', '/api/planner/planilha/ler', async (req, b) => (await motorPlanner()).lerPlanilha(b.texto));
 rota('POST', '/api/planner/planilha', async (req, b) => {

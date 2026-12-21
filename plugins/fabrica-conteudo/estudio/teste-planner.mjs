@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { criarPonte } from './ponte.mjs';
-import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost, painel, listarGrupos, legendas, programacoes, acaoProgramacao, lerPlanilha, enviarPlanilha, melhorHorario } from '../motor/planner.mjs';
+import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost, painel, listarGrupos, legendas, programacoes, acaoProgramacao, lerPlanilha, enviarPlanilha, melhorHorario, uso, chamados, lerChamado, criarChamado, responderChamado } from '../motor/planner.mjs';
 
 const ouvir = s => new Promise(ok => s.listen(0, '127.0.0.1', () => ok(s.address().port)));
 const ID = 'a'.repeat(32), excluidos = [];
@@ -50,6 +50,14 @@ const falso = http.createServer((req, res) => {
       if (!/page=1$|schedules$/.test(req.url)) return res.end('');
       return res.end(`<div wire:snapshot="${q(JSON.stringify({ data: {}, memo: { name: 'x.rss-schedule-index' } }))}"></div><script data-csrf="tk" data-update-uri="${A}/lw/update"></script><div wire:key="rss-row-3" class="z"><span class="schedule-feed-icon"><i class="fa-light fa-rss"></i></span><h2><a href="${A}/portal/rss-schedules/${ID}/edit" wire:navigate>Blog &amp; cia</a></h2><p>site.com</p><span class="schedule-mode"><i></i>Criar rascunhos</span> <span class="schedule-feed-status" data-tone="success"><span></span>${ligada ? 'Ativado' : 'Pausado'}</span> </div> <div class="schedule-feed-body"><div class="schedule-weekdays"><span class="is-selected">Seg.</span><span class="">Terça</span><span class="is-selected">Quarta</span></div><div class="schedule-time-slots"><span><i></i>09:00</span></div><section class="schedule-next-run"><h3>Próxima</h3><strong>02 Feb 2027, 09:00</strong></section></div><div class="schedule-feed-notice" data-tone="x"><i></i><span>Aguardando.</span></div><div class="schedule-outcomes"> <span><strong>1</strong>R</span><span><strong>0</strong>P</span><span><strong>2</strong>F</span><span><strong>0</strong>X</span> </div><button wire:click="toggleSchedule('${ID}')"></button></div>`);
     }
+    if (/^\/portal\/(credits|activity|support)/.test(req.url)) {
+      const tabela = l => `<table><thead><tr><th>x</th></tr></thead><tbody class="z">${l}</tbody></table>`, comp = n => `<div wire:snapshot="${q(JSON.stringify({ data: {}, memo: { name: n } }))}"></div><script data-csrf="tk" data-update-uri="${A}/lw/update"></script>`;
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      if (req.url === '/portal/credits') return res.end(`<p>Créditos usados</p><b>13</b> Total <p>Restante</p><b>Ilimitado</b>${tabela('<tr class="a"><td><p>Melhor momento</p><p>ai-studio.best-time</p></td><td><span>2</span></td><td>1</td><td>Ilimitado</td><td><p>ids: 3</p></td><td> 2026-12-21 18:54:47 </td></tr>')}`);
+      if (req.url === '/portal/activity') return res.end(tabela('<tr><td><p>Portal X</p></td><td><p>Created &amp; saved.</p><details><p>a: 1</p></details></td><td>ADMIN</td><td>t</td><td>2026-12-21 18:51:21</td></tr><tr><td colspan="5">Nada</td></tr>'));
+      if (req.url === '/portal/support') return res.end(comp('x.portal-support-index') + `<select wire:model.defer="cateId"><option value="">Selecione</option><option value="1">Ajuda</option></select>${tabela([['Novo', true], ['Velho', false]].map(([n, ab]) => `<tr><td><div><p>${n}</p> <!--[if BLOCK]><![endif]-->${ab ? '<span class="r"> Não lido </span>' : ''}</div><span class="font-mono">#1</span><p>Resumo</p></td><td><span class="i"><i></i> Ajuda </span><span> ${ab ? 'Abrir' : 'Resolvido'} </span></td><td><p>2026-11-03 04:30</p></td><td><a href="${A}/portal/support/${ID}">Ver</a>${ab ? '<form wire:submit="resolveTicket(1)"></form>' : ''}</td></tr>`).join(''))}`);
+      return res.end(`${comp('x.portal-support-show')}<h1 class="t">Título</h1><div class="relative flex gap-4"><span>PH</span><p>Ana</p><p class="mt-3 whitespace-pre-line x">Linha 1\nLinha 2</p></div><div class="relative flex gap-4"><span>PH</span><p>Suporte</p><p>2026-11-03 01:30</p><div class="html-editor-surface [&>*:last-child]:mb-0" style="color: red;"><p>Oi &lt;b&gt;</p><p>Tchau</p></div></div><form wire:submit="sendReply"><p>Responder</p></form><aside>Lixo</aside>`);
+    }
     if (req.url === '/portal/ai-studio/timing') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(`<div wire:snapshot="${q(JSON.stringify({ data: {}, memo: { name: 'x.best-time-index' } }))}"></div><script data-csrf="tk" data-update-uri="${A}/lw/update"></script>`); }
     if (req.url.startsWith('/portal/files/picker/media?')) return json(200, { data: [{ id: 5, idSecure: ID, name: 'Capa_1.png' }] });
     if (req.url === '/portal/files/picker/media/upload') return json(200, { data: [{ id: 1, name: s.match(/filename="([^"]+)"/)[1] }] });
@@ -57,6 +65,7 @@ const falso = http.createServer((req, res) => {
       const { _token, components: [c] } = JSON.parse(s); assert.equal(_token, 'tk');
       for (const [k, v] of Object.entries(c.updates)) if (!k.includes('network')) composer[k.slice(9)] = Array.isArray(v) ? arr(v) : v;
       if (c.calls[0].method === 'suggest') return json(200, { components: [{ snapshot: JSON.stringify({ data: { result: arr([[{ weekday: 'wed', hour: 9, label: 'WED 09:00', reasons: arr(['Com base em 2 postagens.']) }, { s: 'arr' }], [{ weekday: 'x', hour: 1 }, { s: 'arr' }]]) }, memo: { errors: [] } }), effects: {} }] });
+      if (['createTicket', 'sendReply'].includes(c.calls[0].method)) { acoes.push(c.updates); return json(200, { components: [{ snapshot: JSON.stringify({ data: {}, memo: { errors: c.updates.title === '' ? { title: ['O campo assunto é obrigatório.'] } : [] } }), effects: {} }] }); }
       let dispatches = [], tela = '';
       const [metodo, [id]] = [c.calls[0].method, c.calls[0].params.length ? c.calls[0].params : ['']];
       if (c.updates.focusDate) tela = `<div data-drag-payload='${q(JSON.stringify({ post_id: ID, title: 'A & "B"', time: '11:00', date: '2099-01-02', can_edit: true }))}'><i class="fa-brands fa-x-twitter"></i><span title="X | Loja | @l | 11:00">L</span><span> Pending </span><img src="${A}/portal/files/${ID}/preview"></div>`;
@@ -139,6 +148,14 @@ try {
   await acaoProgramacao(local, 'rss', ID, 'desligar'); assert.deepEqual(acoes, [ID]); assert.equal(ligada, false);
   await assert.rejects(acaoProgramacao(local, 'rss', ID, 'constructor'), /inválida/);
   assert.deepEqual(await melhorHorario(local, ['7']), [{ dia: 'wed', hora: '09:00', motivo: 'Com base em 2 postagens.' }]);
+  assert.deepEqual(await uso(local), { usados: 13, restante: 'Ilimitado', creditos: [{ acao: 'Melhor momento', creditos: 2, quando: '2026-12-21T18:54' }], atividades: [{ evento: 'Portal X', descricao: 'Created & saved.', quando: '2026-12-21T18:51' }] });
+  const ch = { id: ID, titulo: 'Novo', resumo: 'Resumo', status: 'Abrir', aberto: true, novo: true, quando: '2026-11-03T04:30' };
+  assert.deepEqual(await chamados(local), { categorias: { 1: 'Ajuda' }, itens: [ch, { ...ch, titulo: 'Velho', status: 'Resolvido', aberto: false, novo: false }] });
+  assert.deepEqual(await lerChamado(local, ID), { id: ID, titulo: 'Título', aberto: true, mensagens: [{ autor: 'Ana', quando: '', texto: 'Linha 1\nLinha 2' }, { autor: 'Suporte', quando: '2026-11-03T01:30', texto: 'Oi <b>\nTchau' }] });
+  await criarChamado(local, { categoria: 1, assunto: 'A', detalhes: 'B' }); assert.deepEqual(acoes.at(-1), { cateId: '1', title: 'A', content: 'B' });
+  await assert.rejects(criarChamado(local, {}), /assunto é obrigatório/);
+  await responderChamado(local, ID, 'a <script>\nb'); assert.deepEqual(acoes.at(-1), { comment: '<p>a &lt;script&gt;</p><p>b</p>' });
+  await assert.rejects(responderChamado(local, ID, ' '), /Escreva/); await assert.rejects(lerChamado(local, '../x'), /inválido/);
   const pl = lerPlanilha('\uFEFFLegenda;data;hora;arquivo;link\r\n"Oi; ""a""\nb";30/12/2099;9:00;capa 1.png;https://x.com\r\nSem data;;;;\r\nRuim;31/02/2099 10:00;;;\r\nVelha;2020-01-01 10:00;;;\r\n;30/12/2099;09:00;;\r\n;;;;\r\n');
   assert.deepEqual(pl.map(l => [l.n, l.legenda, l.quando, l.arquivo, l.erro.slice(0, 8)]), [[2, 'Oi; "a"\nb\n\nhttps://x.com', '2099-12-30T09:00', 'capa 1.png', ''], [3, 'Sem data', '', '', ''], [4, 'Ruim', '', '', 'Data inv'], [5, 'Velha', '2020-01-01T10:00', '', 'Essa dat'], [6, '', '2099-12-30T09:00', '', 'Falta a ']]);
   assert.equal(lerPlanilha('caption,schedule_time\n"a, b",2099-12-30T09:00')[0].quando, '2099-12-30T09:00');

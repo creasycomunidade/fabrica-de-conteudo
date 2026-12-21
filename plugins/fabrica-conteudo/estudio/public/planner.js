@@ -1,7 +1,7 @@
 // Telas do Planner com o visual do Estúdio. O Planner é só o motor: login, contas, fila, publicação e limites do plano.
 import { $, $$, S, esc, ico, pintarIcones, api, aviso, falhou, modal, quando, ehVideo, acompanhar, tela } from './app.js';
 
-const ABAS = [['painel', 'Resumo'], ['calendario', 'Calendário'], ['fila', 'Fila'], ['rascunhos', 'Rascunhos'], ['campanhas', 'Campanhas'], ['rotulos', 'Rótulos'], ['legendas', 'Legendas'], ['planilha', 'Planilha'], ['rss', 'RSS'], ['ia', 'Posts por IA'], ['arquivos', 'Arquivos'], ['marca', "Marca d'água"], ['canais', 'Canais']];
+const ABAS = [['painel', 'Resumo'], ['calendario', 'Calendário'], ['fila', 'Fila'], ['rascunhos', 'Rascunhos'], ['campanhas', 'Campanhas'], ['rotulos', 'Rótulos'], ['legendas', 'Legendas'], ['planilha', 'Planilha'], ['rss', 'RSS'], ['ia', 'Posts por IA'], ['arquivos', 'Arquivos'], ['marca', "Marca d'água"], ['canais', 'Canais'], ['uso', 'Uso e atividade'], ['suporte', 'Suporte']];
 const REDES = { instagram: 'Instagram', instagram_unofficial: 'Instagram (não oficial)', facebook: 'Facebook', x: 'X', tiktok: 'TikTok', linkedin: 'LinkedIn', linkedin_profile: 'LinkedIn', linkedin_page: 'LinkedIn (página)' };
 const nomeRede = r => REDES[r] || r;
 const STATUS = { Published: 'Publicado', Processing: 'Publicando', Failed: 'Falhou', Pending: 'Agendado' };
@@ -33,10 +33,10 @@ export async function telaPlanner(q) {
   const p = await api('/api/planner');
   const completo = `http://${location.hostname}:${p.porta}/portal/dashboard`;
   tela.innerHTML = `<div class="cab"><div><h1>Planner</h1><p class="sub">Agenda, fila, campanhas, legendas e arquivos das suas redes.</p></div>
-    <div class="linha"><a class="btn ghost" href="${completo}" target="_blank" rel="noopener" title="Estúdio de IA, equipe e plano">Painel completo</a><a class="btn" href="#/pecas">${ico('mais')}Agendar peça</a></div></div>
+    <div class="linha"><a class="btn ghost" href="${completo}" target="_blank" rel="noopener" title="Estúdio de IA, plano e o que não está nesta tela">Painel completo</a><a class="btn" href="#/pecas">${ico('mais')}Agendar peça</a></div></div>
     <div class="chips" style="margin-bottom:16px">${ABAS.map(([k, n]) => `<a class="chip ${k === aba ? 'on' : ''}" href="#/planner?aba=${k}">${n}</a>`).join('')}</div><div id="pl"><div class="sub">Carregando…</div></div>`;
   const el = $('#pl');
-  comLogin(el, () => ({ painel: () => painel(el), calendario: () => calendario(el, q.get('mes')), fila: () => fila(el, q.get('filtro') || ''), rascunhos: () => rascunhos(el), campanhas: () => grupos(el, 'campanhas'), rotulos: () => grupos(el, 'rotulos'), legendas: () => legendas(el), arquivos: () => arquivos(el), planilha: () => planilha(el), rss: () => programacoes(el, 'rss'), ia: () => programacoes(el, 'ia'), marca: () => marca(el), canais: () => canais(el, p) })[aba]()); // not awaited: the header shows at once
+  comLogin(el, () => ({ painel: () => painel(el), calendario: () => calendario(el, q.get('mes')), fila: () => fila(el, q.get('filtro') || ''), rascunhos: () => rascunhos(el), campanhas: () => grupos(el, 'campanhas'), rotulos: () => grupos(el, 'rotulos'), legendas: () => legendas(el), arquivos: () => arquivos(el), planilha: () => planilha(el), rss: () => programacoes(el, 'rss'), ia: () => programacoes(el, 'ia'), marca: () => marca(el), canais: () => canais(el, p), uso: () => uso(el, p), suporte: () => suporte(el) })[aba]()); // not awaited: the header shows at once
 }
 // Draws only if the user is still on this screen.
 const desenhar = (el, html) => { if (!el.isConnected) return false; el.innerHTML = html; return true; };
@@ -360,6 +360,34 @@ async function canais(el, p) {
     <div class="grade auto">${c.map(x => `<div class="card" style="padding:14px"><b>${esc(x.nome)}</b><div class="sub">${esc(nomeRede(x.rede))} · nº ${esc(x.id)}</div></div>`).join('')}</div>`)) return;
   $('#plBusca', el).oninput = e => buscar($$('.grade > .card', el), e.target.value);
   $('#plSair', el).onclick = async () => { try { await api('/api/planner/sair', { method: 'POST' }); comLogin(el, () => canais(el, p)); } catch (e) { falhou(e); } };
+}
+// ---------- uso, atividade e suporte ----------
+async function uso(el, p) {
+  const r = await api('/api/planner/uso'), site = `http://${location.hostname}:${p.porta}/portal`;
+  const lista = (l, f, vazio) => l.length ? `<div class="lista pl-contas">${l.map(f).join('')}</div>` : `<div class="card vazio">${vazio}</div>`;
+  desenhar(el, `<div class="grade auto" style="margin-bottom:16px">${num(r.usados, 'Créditos de IA usados')}${num(esc(r.restante || '–'), 'Créditos restantes')}</div>
+    <div class="linha" style="margin-bottom:16px"><a class="btn ghost" href="${site}/teams" target="_blank" rel="noopener">Equipe</a><a class="btn ghost" href="${site}/profile" target="_blank" rel="noopener">Perfil e senha</a><span class="sub">Abrem no Planner.</span></div>
+    <h2 style="margin-bottom:10px">Onde os créditos foram usados</h2>${lista(r.creditos, x => `<div class="item"><span class="grow"><b>${esc(x.acao)}</b><div class="sub">${esc(quando(x.quando))}</div></span><span class="tag">${x.creditos}</span></div>`, 'Nenhum crédito usado.')}
+    <h2 style="margin:16px 0 10px">Atividade da conta</h2><p class="sub" style="margin-bottom:8px">As ações mais recentes. O Planner registra as descrições em inglês.</p>${lista(r.atividades, x => `<div class="item"><span class="grow"><b>${esc(x.descricao || x.evento)}</b><div class="sub">${esc(quando(x.quando))}</div></span></div>`, 'Nada registrado.')}`);
+}
+async function suporte(el) {
+  const r = await api('/api/planner/suporte'), refazer = () => comLogin(el, () => suporte(el));
+  if (!desenhar(el, `<div class="linha" style="justify-content:space-between;margin-bottom:12px"><p class="sub" style="flex:1">Fale com a equipe do Planner e acompanhe as respostas.</p><button class="btn" id="plNovo">${ico('mais')}Novo chamado</button></div>
+    ${r.itens.length ? `<div class="lista">${r.itens.map(x => `<button class="item" style="text-align:left;cursor:pointer;width:100%" data-id="${esc(x.id)}"><span class="grow"><b>${esc(x.titulo)}</b><div class="sub">${esc(x.resumo)}</div>${x.quando ? `<div class="sub">${esc(quando(x.quando))}</div>` : ''}</span>${x.novo ? '<span class="tag falta">Resposta nova</span>' : ''}<span class="tag ${x.aberto ? '' : 'ok'}">${esc(x.status)}</span></button>`).join('')}</div>` : '<div class="card vazio">Nenhum chamado.</div>'}`)) return;
+  $('#plNovo', el).onclick = () => modal(`<h2>Novo chamado</h2><div class="form" style="margin-top:14px"><label class="campo">Categoria${sel('sCat', r.categorias)}</label><label class="campo">Assunto<input class="inp" id="sTit" maxlength="160"></label><label class="campo">Detalhes<textarea class="inp" id="sTxt" rows="6" placeholder="O que aconteceu e em qual tela"></textarea></label>${rodape(null, 'Enviar')}</div>`, (c, fechar) => {
+    const agir = acao(c, fechar, refazer);
+    $('[data-salvar]', c).onclick = () => { const b = { categoria: $('#sCat', c).value, assunto: $('#sTit', c).value.trim(), detalhes: $('#sTxt', c).value.trim() }; if (!b.categoria || !b.assunto || !b.detalhes) return aviso('Preencha todos os campos', true); agir(() => api('/api/planner/suporte', { body: b }), 'Chamado enviado'); };
+  });
+  $$('[data-id]', el).forEach(b => (b.onclick = async () => {
+    const url = `/api/planner/suporte/${b.dataset.id}`, d = await carregar(url); if (!d) return;
+    modal(`<h2>${esc(d.titulo)}</h2><div class="lista" style="margin:14px 0">${d.mensagens.map(m => `<div class="item"><span class="grow"><b>${esc(m.autor)}</b>${m.quando ? ` <span class="sub">${esc(quando(m.quando))}</span>` : ''}<div style="white-space:pre-wrap;margin-top:4px">${esc(m.texto)}</div></span></div>`).join('')}</div>
+      ${d.aberto ? `<label class="campo">Resposta<textarea class="inp" id="sResp" rows="4"></textarea></label><div class="linha" style="justify-content:space-between;margin-top:12px"><button class="btn ghost" id="sResolver">Marcar como resolvido</button><div class="linha"><button class="btn ghost" data-fechar>Fechar</button><button class="btn" id="sEnviar">Responder</button></div></div>` : '<div class="linha" style="justify-content:flex-end"><button class="btn ghost" data-fechar>Fechar</button></div>'}`, (c, fechar) => {
+      if (!d.aberto) return;
+      const agir = acao(c, fechar, refazer);
+      $('#sEnviar', c).onclick = () => { const texto = $('#sResp', c).value.trim(); if (!texto) return aviso('Escreva a resposta', true); agir(() => api(`${url}/responder`, { body: { texto } }), 'Resposta enviada'); };
+      $('#sResolver', c).onclick = () => confirm('Marcar este chamado como resolvido?') && agir(() => api(`${url}/resolver`, { method: 'POST' }), 'Chamado resolvido');
+    });
+  }));
 }
 const buscar = (itens, t) => itens.forEach(i => (i.hidden = !i.textContent.toLowerCase().includes(t.toLowerCase())));
 
