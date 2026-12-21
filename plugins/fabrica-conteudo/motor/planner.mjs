@@ -323,6 +323,12 @@ export async function previaRss(base, { url, incluir = '', ignorar = '' }) {
 export async function criarInstrucao(base, t) { const r = await (await formProg(base, PROG.ia)).chamar('addPrompt', [], { newPrompt: String(t || '') }); conferir(r); return lerInstrucoes(r.html); }
 export const excluirInstrucao = async (base, id) => conferir(await (await formProg(base, PROG.ia)).chamar('deletePrompt', [chave(PROG.ia, id)]));
 
+// Best times, from the posting history of the accounts. It works without an AI key in the Planner; most of its other AI tools then answer with ready-made text.
+export async function melhorHorario(base, ids) {
+  const r = await (await componente(base, '/portal/ai-studio/timing', 'best-time-index')).chamar('suggest', [], { selectedAccountIds: ids }); conferir(r);
+  return (r.data.result || []).filter(x => DIAS.includes(x.weekday)).map(x => ({ dia: x.weekday, hora: `${String(x.hour).padStart(2, '0')}:00`, motivo: x.reasons?.[0] || '' }));
+}
+
 // ---------- importar planilha ----------
 // Uses the composer, not the Planner's own bulk import: posts created there do not open, list or delete in the Planner (checked on 10.0.6).
 const COLUNAS = { legenda: 'legenda', caption: 'legenda', texto: 'legenda', arquivo: 'arquivo', midia: 'arquivo', 'mídia': 'arquivo', data: 'data', schedule_time: 'data', quando: 'data', hora: 'hora', link: 'link' }, MAX_LINHAS = 500;

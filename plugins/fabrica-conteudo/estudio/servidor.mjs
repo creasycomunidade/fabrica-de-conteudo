@@ -644,6 +644,7 @@ rota('POST', '/api/planner/programacoes/:tipo/:id/:acao', async (req, b, { tipo,
 rota('POST', '/api/planner/rss-previa', async (req, b) => mp('previaRss', b));
 rota('POST', '/api/planner/instrucoes', async (req, b) => mp('criarInstrucao', b.texto));
 rota('DELETE', '/api/planner/instrucoes/:id', async (req, b, { id }) => mp('excluirInstrucao', id));
+rota('GET', '/api/planner/horarios', async req => mp('melhorHorario', (qs(req, 'contas') || '').split(',').filter(x => /^\d+$/.test(x))));
 rota('POST', '/api/planner/planilha/ler', async (req, b) => (await motorPlanner()).lerPlanilha(b.texto));
 rota('POST', '/api/planner/planilha', async (req, b) => {
   if (!Array.isArray(b.ids) || !b.ids.length) throw Object.assign(new Error('Escolha ao menos uma conta'), { status: 400 });

@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { criarPonte } from './ponte.mjs';
-import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost, painel, listarGrupos, legendas, programacoes, acaoProgramacao, lerPlanilha, enviarPlanilha } from '../motor/planner.mjs';
+import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost, painel, listarGrupos, legendas, programacoes, acaoProgramacao, lerPlanilha, enviarPlanilha, melhorHorario } from '../motor/planner.mjs';
 
 const ouvir = s => new Promise(ok => s.listen(0, '127.0.0.1', () => ok(s.address().port)));
 const ID = 'a'.repeat(32), excluidos = [];
@@ -50,11 +50,13 @@ const falso = http.createServer((req, res) => {
       if (!/page=1$|schedules$/.test(req.url)) return res.end('');
       return res.end(`<div wire:snapshot="${q(JSON.stringify({ data: {}, memo: { name: 'x.rss-schedule-index' } }))}"></div><script data-csrf="tk" data-update-uri="${A}/lw/update"></script><div wire:key="rss-row-3" class="z"><span class="schedule-feed-icon"><i class="fa-light fa-rss"></i></span><h2><a href="${A}/portal/rss-schedules/${ID}/edit" wire:navigate>Blog &amp; cia</a></h2><p>site.com</p><span class="schedule-mode"><i></i>Criar rascunhos</span> <span class="schedule-feed-status" data-tone="success"><span></span>${ligada ? 'Ativado' : 'Pausado'}</span> </div> <div class="schedule-feed-body"><div class="schedule-weekdays"><span class="is-selected">Seg.</span><span class="">Terça</span><span class="is-selected">Quarta</span></div><div class="schedule-time-slots"><span><i></i>09:00</span></div><section class="schedule-next-run"><h3>Próxima</h3><strong>02 Feb 2027, 09:00</strong></section></div><div class="schedule-feed-notice" data-tone="x"><i></i><span>Aguardando.</span></div><div class="schedule-outcomes"> <span><strong>1</strong>R</span><span><strong>0</strong>P</span><span><strong>2</strong>F</span><span><strong>0</strong>X</span> </div><button wire:click="toggleSchedule('${ID}')"></button></div>`);
     }
+    if (req.url === '/portal/ai-studio/timing') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(`<div wire:snapshot="${q(JSON.stringify({ data: {}, memo: { name: 'x.best-time-index' } }))}"></div><script data-csrf="tk" data-update-uri="${A}/lw/update"></script>`); }
     if (req.url.startsWith('/portal/files/picker/media?')) return json(200, { data: [{ id: 5, idSecure: ID, name: 'Capa_1.png' }] });
     if (req.url === '/portal/files/picker/media/upload') return json(200, { data: [{ id: 1, name: s.match(/filename="([^"]+)"/)[1] }] });
     if (req.url === '/lw/update') {
       const { _token, components: [c] } = JSON.parse(s); assert.equal(_token, 'tk');
       for (const [k, v] of Object.entries(c.updates)) if (!k.includes('network')) composer[k.slice(9)] = Array.isArray(v) ? arr(v) : v;
+      if (c.calls[0].method === 'suggest') return json(200, { components: [{ snapshot: JSON.stringify({ data: { result: arr([[{ weekday: 'wed', hour: 9, label: 'WED 09:00', reasons: arr(['Com base em 2 postagens.']) }, { s: 'arr' }], [{ weekday: 'x', hour: 1 }, { s: 'arr' }]]) }, memo: { errors: [] } }), effects: {} }] });
       let dispatches = [], tela = '';
       const [metodo, [id]] = [c.calls[0].method, c.calls[0].params.length ? c.calls[0].params : ['']];
       if (c.updates.focusDate) tela = `<div data-drag-payload='${q(JSON.stringify({ post_id: ID, title: 'A & "B"', time: '11:00', date: '2099-01-02', can_edit: true }))}'><i class="fa-brands fa-x-twitter"></i><span title="X | Loja | @l | 11:00">L</span><span> Pending </span><img src="${A}/portal/files/${ID}/preview"></div>`;
@@ -136,6 +138,7 @@ try {
   await acaoProgramacao(local, 'rss', ID, 'ligar'); assert.deepEqual(acoes, []); // already on: the switch is not touched
   await acaoProgramacao(local, 'rss', ID, 'desligar'); assert.deepEqual(acoes, [ID]); assert.equal(ligada, false);
   await assert.rejects(acaoProgramacao(local, 'rss', ID, 'constructor'), /inválida/);
+  assert.deepEqual(await melhorHorario(local, ['7']), [{ dia: 'wed', hora: '09:00', motivo: 'Com base em 2 postagens.' }]);
   const pl = lerPlanilha('\uFEFFLegenda;data;hora;arquivo;link\r\n"Oi; ""a""\nb";30/12/2099;9:00;capa 1.png;https://x.com\r\nSem data;;;;\r\nRuim;31/02/2099 10:00;;;\r\nVelha;2020-01-01 10:00;;;\r\n;30/12/2099;09:00;;\r\n;;;;\r\n');
   assert.deepEqual(pl.map(l => [l.n, l.legenda, l.quando, l.arquivo, l.erro.slice(0, 8)]), [[2, 'Oi; "a"\nb\n\nhttps://x.com', '2099-12-30T09:00', 'capa 1.png', ''], [3, 'Sem data', '', '', ''], [4, 'Ruim', '', '', 'Data inv'], [5, 'Velha', '2020-01-01T10:00', '', 'Essa dat'], [6, '', '2099-12-30T09:00', '', 'Falta a ']]);
   assert.equal(lerPlanilha('caption,schedule_time\n"a, b",2099-12-30T09:00')[0].quando, '2099-12-30T09:00');

@@ -237,7 +237,7 @@ const PROG = {
   rss: { novo: 'Novo feed', sub: 'Transforma cada artigo novo de um site em post. Quem roda é o Planner: o computador pode ficar desligado.', vazio: 'Nenhum feed. Use o endereço RSS de um blog ou site de notícias.',
     nota: 'O Planner tem um defeito aqui: os rascunhos que o RSS cria não aparecem em Rascunhos e não abrem para editar. O que foi criado aparece em <b>Atividade</b>.' },
   ia: { novo: 'Nova programação', sub: 'A IA do Planner escreve posts a partir das suas instruções, nos dias e horários escolhidos. Gasta créditos de IA do plano.', vazio: 'Nenhuma programação de IA.',
-    nota: 'Antes de confiar nos rascunhos daqui, faça um teste: os que o RSS do Planner cria não aparecem em Rascunhos, e a IA pode ter o mesmo defeito.' },
+    nota: 'Precisa de uma chave de IA cadastrada por quem administra o Planner. Sem ela, a IA do Planner costuma devolver textos genéricos. Faça um teste antes de confiar: os rascunhos podem não aparecer em Rascunhos. Para criar posts com a IA da Fábrica, use <a href="#/criar">Criar com IA</a>.' },
 };
 async function programacoes(el, tipo) {
   const g = PROG[tipo], itens = await api(`/api/planner/programacoes/${tipo}`), refazer = () => comLogin(el, () => programacoes(el, tipo));
@@ -373,6 +373,12 @@ const listaGrupos = () => Promise.all(['campanhas', 'rotulos'].map(t => api(`/ap
 const camposGrupos = ([cs, rs], campanha = '', rotulos = []) => `${cs.length ? `<label class="campo" style="flex:1">Campanha<select class="inp" id="plCamp"><option value="">Nenhuma</option>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === campanha ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>` : ''}
   ${rs.length ? `<div class="campo" style="flex:1"><b>Rótulos</b><div class="chips" id="plRot" style="margin-top:6px">${rs.map(r => `<label class="chip"><input type="checkbox" value="${esc(r.id)}" ${rotulos.includes(r.id) ? 'checked' : ''}> ${esc(r.nome)}</label>`).join('')}</div></div>` : ''}`;
 const lerGrupos = c => ({ ...($('#plCamp', c) ? { campanha: $('#plCamp', c).value } : {}), ...($('#plRot', c) ? { rotulos: $$('#plRot input:checked', c).map(i => i.value) } : {}) });
+// Next date with this weekday and time, as the date field takes it.
+function proximo({ dia, hora }) {
+  const d = new Date(), [h, m] = hora.split(':'); d.setHours(h, m, 0, 0);
+  while (d <= new Date() || Object.keys(DIAS)[(d.getDay() + 6) % 7] !== dia) d.setDate(d.getDate() + 1);
+  return `${dataLocal(d)}T${hora}`;
+}
 // Account picker with search, inside `c`.
 const camposContas = (contas, marcadas) => `<input class="inp" id="plBusca" style="margin:6px 0" placeholder="Buscar conta ou rede" aria-label="Buscar conta ou rede"><div class="lista pl-contas" id="plContas">${[...contas].sort((a, b) => marcadas.includes(b.id) - marcadas.includes(a.id)).map(c => `<label class="item"><input type="checkbox" value="${esc(c.id)}" ${marcadas.includes(c.id) ? 'checked' : ''}><span class="grow"><b>${esc(c.nome)}</b><div class="sub">${esc(nomeRede(c.rede))} · nº ${esc(c.id)}</div></span></label>`).join('') || '<div class="sub">Nenhuma conta conectada. Conecte em Planner → Canais.</div>'}</div>`;
 const ligarContas = c => ($('#plBusca', c).oninput = e => buscar($$('#plContas .item', c), e.target.value));
@@ -405,10 +411,23 @@ export async function painelAgendar(el, pc, atual) {
     if (!desenhar(el, `<div class="form">${u ? `<div class="nota info">Último envio em ${quando(u.em)}: ${esc(nomes(u.contas))}${u.quando ? `, para ${quando(u.quando)}` : u.modo === 'agora' ? ', publicado na hora' : ', como rascunho'}.</div>` : ''}
       <div class="campo"><b>Onde publicar</b>${camposContas(contas, ultimas)}</div>
       ${camposModo('agendar', `${dataLocal(amanha)}T12:00`)}
+      <div id="plSug"><button class="btn ghost peq" id="plHoras" title="Usa 1 crédito de IA do Planner">${ico('calendario')}Sugerir horário</button></div>
       <div class="linha" style="align-items:flex-start">${camposGrupos(gs)}</div>
       <div class="linha" style="justify-content:space-between"><span class="sub">${video ? `Vai o vídeo que está na tela (${esc(atual)})` : `${pc.arquivos.filter(a => !ehVideo(a)).length} imagem(ns)`} e a legenda salva.</span><button class="btn grande" id="plEnviar">${ico('calendario')}Confirmar</button></div></div>`)) return;
     ligarModo(el);
     ligarContas(el);
+    const sug = $('#plSug', el), mostrar = () => (sug.hidden = $('#plModo', el).value !== 'agendar');
+    $('#plModo', el).addEventListener('change', mostrar); mostrar();
+    $('#plHoras', el).onclick = async e => {
+      const ids = lerContas(el), b = e.currentTarget; if (!ids.length) return aviso('Escolha ao menos uma conta', true);
+      b.disabled = true;
+      try {
+        const h = await api(`/api/planner/horarios?contas=${ids}`); $('.chips', sug)?.remove();
+        sug.insertAdjacentHTML('beforeend', `<div class="chips" style="margin-top:8px">${h.map(x => `<button class="chip" data-quando="${proximo(x)}" title="${esc(x.motivo)}">${DIAS[x.dia]} ${esc(x.hora)}</button>`).join('')}<p class="sub" style="width:100%">${esc(h[0]?.motivo || 'Sem sugestão para estas contas.')}</p></div>`);
+        $$('[data-quando]', sug).forEach(c => (c.onclick = () => { $('#plQuando', el).value = c.dataset.quando; $$('.chip', sug).forEach(k => k.classList.toggle('on', k === c)); $('.sub', sug).textContent = c.title; }));
+      } catch (x) { falhou(x); }
+      b.disabled = false;
+    };
     $('#plEnviar', el).onclick = async () => {
       const ids = lerContas(el), m = lerModo(el), cs = contas.filter(c => ids.includes(c.id));
       if (!ids.length) return aviso('Escolha ao menos uma conta', true);
