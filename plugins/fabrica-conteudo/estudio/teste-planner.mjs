@@ -6,11 +6,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { criarPonte } from './ponte.mjs';
-import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost, painel, listarGrupos, legendas } from '../motor/planner.mjs';
+import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost, painel, listarGrupos, legendas, programacoes, acaoProgramacao, lerPlanilha, enviarPlanilha } from '../motor/planner.mjs';
 
 const ouvir = s => new Promise(ok => s.listen(0, '127.0.0.1', () => ok(s.address().port)));
 const ID = 'a'.repeat(32), excluidos = [];
-let visto, modo = 'ok', salvos = [];
+let visto, modo = 'ok', salvos = [], ligada = true, acoes = [];
 const arr = v => [v, { s: 'arr' }], q = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 const agora = () => { const d = new Date(Date.now() + 6e5); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
 let composer = { account_ids: arr([]), caption: '', media_items: arr([]), schedule_slots: arr([agora()]) };
@@ -45,6 +45,12 @@ const falso = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html' });
       return res.end(req.url.endsWith('page=1') ? '<article wire:key="caption-card-53"> <div><span><i></i>Manual</span><span data-status="active">Ativo</span></div> <h2>Assinatura</h2><p>Linha 1\nLinha &amp; 2</p></article><article wire:key="caption-card-54"> <div><span><i></i>IA assistida</span><span data-status="draft">Rascunho</span></div> <h2>Outra</h2><p>Texto</p></article>' : '');
     }
+    if (req.url.startsWith('/portal/rss-schedules')) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      if (!/page=1$|schedules$/.test(req.url)) return res.end('');
+      return res.end(`<div wire:snapshot="${q(JSON.stringify({ data: {}, memo: { name: 'x.rss-schedule-index' } }))}"></div><script data-csrf="tk" data-update-uri="${A}/lw/update"></script><div wire:key="rss-row-3" class="z"><span class="schedule-feed-icon"><i class="fa-light fa-rss"></i></span><h2><a href="${A}/portal/rss-schedules/${ID}/edit" wire:navigate>Blog &amp; cia</a></h2><p>site.com</p><span class="schedule-mode"><i></i>Criar rascunhos</span> <span class="schedule-feed-status" data-tone="success"><span></span>${ligada ? 'Ativado' : 'Pausado'}</span> </div> <div class="schedule-feed-body"><div class="schedule-weekdays"><span class="is-selected">Seg.</span><span class="">Terça</span><span class="is-selected">Quarta</span></div><div class="schedule-time-slots"><span><i></i>09:00</span></div><section class="schedule-next-run"><h3>Próxima</h3><strong>02 Feb 2027, 09:00</strong></section></div><div class="schedule-feed-notice" data-tone="x"><i></i><span>Aguardando.</span></div><div class="schedule-outcomes"> <span><strong>1</strong>R</span><span><strong>0</strong>P</span><span><strong>2</strong>F</span><span><strong>0</strong>X</span> </div><button wire:click="toggleSchedule('${ID}')"></button></div>`);
+    }
+    if (req.url.startsWith('/portal/files/picker/media?')) return json(200, { data: [{ id: 5, idSecure: ID, name: 'Capa_1.png' }] });
     if (req.url === '/portal/files/picker/media/upload') return json(200, { data: [{ id: 1, name: s.match(/filename="([^"]+)"/)[1] }] });
     if (req.url === '/lw/update') {
       const { _token, components: [c] } = JSON.parse(s); assert.equal(_token, 'tk');
@@ -54,6 +60,8 @@ const falso = http.createServer((req, res) => {
       if (c.updates.focusDate) tela = `<div data-drag-payload='${q(JSON.stringify({ post_id: ID, title: 'A & "B"', time: '11:00', date: '2099-01-02', can_edit: true }))}'><i class="fa-brands fa-x-twitter"></i><span title="X | Loja | @l | 11:00">L</span><span> Pending </span><img src="${A}/portal/files/${ID}/preview"></div>`;
       if (metodo === 'editPost') composer = { ...composer, editing_post_id: id, caption: 'velha', account_ids: arr(['7']), media_items: arr([{ idSecure: ID, name: 'a.png', isImage: true }]) };
       if (metodo === 'deletePost') excluidos.push(id);
+      if (metodo === 'openComposer') composer = { ...composer, editing_post_id: '', caption: '', media_items: arr([]) };
+      if (metodo === 'toggleSchedule') { ligada = !ligada; acoes.push(id); }
       if (c.calls[0].method === 'saveComposer') {
         if (modo === 'cai') return req.socket.destroy();
         salvos.push({ ...c.updates, modo: c.calls[0].params[0] });
@@ -123,6 +131,21 @@ try {
   await assert.rejects(salvarPost(local, ID, { legenda: '', modo: 'xx' }), /Escolha/);
   await excluirPost(local, ID); assert.deepEqual(excluidos, [ID]);
   await assert.rejects(excluirPost(local, '../x'), /inválido/);
+  // ---- programações e planilha ----
+  assert.deepEqual(await programacoes(local, 'rss'), [{ id: ID, nome: 'Blog & cia', fonte: 'site.com', entrega: 'Criar rascunhos', status: 'Ativado', amostra: false, ativo: true, dias: ['mon', 'wed'], horas: ['09:00'], proxima: '02 fev 2027, 09:00', aviso: 'Aguardando.', numeros: { rascunhos: 1, publicados: 0, fila: 2, falhas: 0 } }]);
+  await acaoProgramacao(local, 'rss', ID, 'ligar'); assert.deepEqual(acoes, []); // already on: the switch is not touched
+  await acaoProgramacao(local, 'rss', ID, 'desligar'); assert.deepEqual(acoes, [ID]); assert.equal(ligada, false);
+  await assert.rejects(acaoProgramacao(local, 'rss', ID, 'constructor'), /inválida/);
+  const pl = lerPlanilha('\uFEFFLegenda;data;hora;arquivo;link\r\n"Oi; ""a""\nb";30/12/2099;9:00;capa 1.png;https://x.com\r\nSem data;;;;\r\nRuim;31/02/2099 10:00;;;\r\nVelha;2020-01-01 10:00;;;\r\n;30/12/2099;09:00;;\r\n;;;;\r\n');
+  assert.deepEqual(pl.map(l => [l.n, l.legenda, l.quando, l.arquivo, l.erro.slice(0, 8)]), [[2, 'Oi; "a"\nb\n\nhttps://x.com', '2099-12-30T09:00', 'capa 1.png', ''], [3, 'Sem data', '', '', ''], [4, 'Ruim', '', '', 'Data inv'], [5, 'Velha', '2020-01-01T10:00', '', 'Essa dat'], [6, '', '2099-12-30T09:00', '', 'Falta a ']]);
+  assert.equal(lerPlanilha('caption,schedule_time\n"a, b",2099-12-30T09:00')[0].quando, '2099-12-30T09:00');
+  assert.throws(() => lerPlanilha('nome;x\na;b'), /coluna "legenda"/); assert.throws(() => lerPlanilha('legenda\n"aberta'), /aspas/);
+  const importar = linhas => { composer.schedule_slots = arr([agora()]); return enviarPlanilha(local, { linhas, ids: ['7'] }, () => {}); };
+  salvos = []; assert.deepEqual(await importar([pl[1], { ...pl[1], n: 9, arquivo: 'nada.png' }, pl[0]]), { feitos: [3, 2], recusados: [9] });
+  assert.deepEqual(salvos.map(x => x.modo), ['draft', 'scheduled']); assert.equal(composer.media_items[0][0].name, 'Capa_1.png'); assert.equal(composer.caption, pl[0].legenda);
+  modo = 'limite'; await assert.rejects(importar([2, 3, 4, 5].map(n => ({ n, legenda: 'x', quando: '' }))), /Parei na linha 4.*Limite/); // three refusals in a row
+  modo = 'cai'; await assert.rejects(importar([{ n: 2, legenda: 'x', quando: '' }, { n: 3, legenda: 'y', quando: '' }]), /Parei na linha 2.*NÃO repita/);
+  modo = 'ok'; composer.media_items = arr([]);
   composer.schedule_slots = arr([agora()]);
   const n = salvos.length;
   await assert.rejects(mandar({ quando: '2020-01-01T10:00' }), /data futura/);

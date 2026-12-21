@@ -242,3 +242,4 @@ textarea.inp{resize:vertical;min-height:84px;line-height:1.45}
 .pl-marca .cor-brand-gradient{color:#ff7a00}.pl-marca .cor-sunset-gradient{color:#ff5e62}.pl-marca .cor-ocean-gradient{color:#36d1dc}
 .pl-duas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
 @media (max-width:760px){.pl-duas{grid-template-columns:1fr}.pl-marca{max-width:320px}}
+.pl-prog{display:flex;flex-direction:column;gap:6px;padding:14px}

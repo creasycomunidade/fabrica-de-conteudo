@@ -41,7 +41,7 @@ async function componente(base, rota, nome) {
     if (!x.ok || !j?.components?.[0]) throw Object.assign(new Error(x.status === 419 ? `A sessão do Planner venceu. ${LOGIN}` : `O Planner recusou o pedido (${x.status}).`), { definitivo: x.status < 500 });
     snapshot = j.components[0].snapshot;
     const s = JSON.parse(snapshot);
-    return { html: j.components[0].effects?.html || '', data: cru(s.data), erros: Object.values(s.memo?.errors || {}).flat(), avisos: (j.components[0].effects?.dispatches || []).filter(d => d.name === 'app-toast').map(d => d.params?.[0] || d.params) };
+    return { html: j.components[0].effects?.html || '', foi: !!j.components[0].effects?.redirect, data: cru(s.data), erros: Object.values(s.memo?.errors || {}).flat(), avisos: (j.components[0].effects?.dispatches || []).filter(d => d.name === 'app-toast').map(d => d.params?.[0] || d.params) };
   };
   return { t, token, chamar };
 }
@@ -68,9 +68,10 @@ async function subirArquivo(base, nome, bytes, token) {
   const x = await fetch(`${base}/portal/files/picker/media/upload`, { method: 'POST', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token, 'X-Fabrica': '1' }, body: f });
   const j = await x.json().catch(() => ({}));
   if (!x.ok || !j.data?.length) throw Object.assign(new Error(j.message || `O Planner não aceitou ${nome} (${x.status}).`), { status: 400 });
-  const { id, idSecure, name, url: u, previewUrl, embedUrl, size, category, mimeType, extension } = j.data[0];
-  return { id, idSecure, name, url: u, previewUrl, embedUrl, size, category, mimeType, extension, isImage: mime(nome).startsWith('image/') };
+  return itemMidia(j.data[0]);
 }
+// A library file in the form the composer takes.
+const itemMidia = ({ id, idSecure, name, url, previewUrl, embedUrl, size, category, mimeType, extension }) => ({ id, idSecure, name, url, previewUrl, embedUrl, size, category, mimeType, extension, isImage: mime(name).startsWith('image/') });
 
 export const contas = async base => (await abrir(base)).contas;
 
@@ -87,6 +88,16 @@ const conferirData = (modo, quando) => { if (modo === 'agendar' && !(/^\d{4}-\d{
 // Campaign and labels of a post; left as they are when not given.
 const grupos = (campanha, rotulos) => ({ ...(campanha === undefined ? {} : { 'composer.campaign_id': campanha ? +campanha : null }), ...(Array.isArray(rotulos) ? { 'composer.label_ids': rotulos.map(Number) } : {}) });
 const horario = (modo, quando) => modo === 'agendar' ? { 'composer.schedule_mode': 'specific_days_times', 'composer.schedule_slots': [quando] } : { 'composer.schedule_mode': 'immediately' };
+
+// The Planner suggests "now" in the account's time zone: if it is far from this computer's clock, the post would go out at the wrong time.
+const conferirRelogio = sugerido => { if (sugerido && Math.abs(new Date(sugerido) - Date.now()) > 50 * 60000) throw new Error(`O relógio do Planner (${sugerido}) não bate com o deste computador. Ajuste o fuso no perfil do Planner.`); };
+// Fills the open composer and checks that the Planner kept everything.
+async function compor(pl, { ids, midias, legenda, modo, quando, campanha, rotulos }, extra = {}) {
+  const c = (await pl.chamar('$refresh', [], { 'composer.account_ids': ids, 'composer.media_items': midias, 'composer.caption': legenda, ...horario(modo, quando), ...grupos(campanha, rotulos), ...extra })).composer;
+  if (c.media_items?.length !== midias.length || c.caption !== legenda || String(c.account_ids) !== String(ids) || (modo === 'agendar' && String(c.schedule_slots) !== quando)) throw new Error(TELA);
+}
+const formatoRede = (contas, formato) => Object.fromEntries(contas.filter(c => COM_FORMATO.includes(c.rede)).map(c => [`composer.network_options.${c.rede}.post_to`, formato]));
+const acharContas = (pl, ids) => ids.map(id => pl.contas.find(c => c.id === id) || (() => { throw new Error(`Conta não encontrada: ${id}. Veja os números com: node motor/planner.mjs contas`); })());
 
 // ---------- leitura das telas do Planner ----------
 const texto = s => html(s.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
@@ -213,12 +224,16 @@ export async function salvarLegenda(base, id, { nome, texto: t, tags, notas, sta
 export const excluirLegenda = async (base, id) => { const c = await legenda(base); await editarLegenda(c, id); return conferir(await c.chamar('deleteCaption', [+id])); };
 
 // ---------- arquivos ----------
-export async function arquivos(base, pagina = 1, busca = '') {
+async function biblioteca(base, pagina, busca) {
   const q = new URLSearchParams({ page: String(+pagina || 1), ...(busca ? { q: busca } : {}) });
   const r = await fetch(`${base}/portal/files/picker/media?${q}`, { headers: { 'X-Fabrica': '1', Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
   const j = await r.json().catch(() => null);
   if (r.status === 401 || new URL(r.url).pathname === '/login') throw Object.assign(new Error(`O Planner pediu login. ${LOGIN}`), { status: 401 });
   if (!r.ok || !Array.isArray(j?.data)) throw new Error(TELA);
+  return j;
+}
+export async function arquivos(base, pagina = 1, busca = '') {
+  const j = await biblioteca(base, pagina, busca);
   return { itens: j.data.map(a => ({ id: a.idSecure, nome: a.name, tamanho: a.size, tipo: a.category, data: a.updatedLabel, imagem: !!a.isImage })), mais: !!j.has_more };
 }
 export const enviarArquivo = async (base, nome, bytes) => { const a = await subirArquivo(base, nome, bytes); return { id: a.idSecure, nome: a.name }; };
@@ -248,6 +263,133 @@ export async function excluirMarca(base, conta) {
   return conferir(await c.chamar('deleteWatermark')); // not on the Planner's screen, but its component accepts it
 }
 
+// ---------- programações que o servidor do Planner roda sozinho: feed RSS e IA ----------
+const COMUNS = { contas: 'account_ids', rotulos: 'label_ids', campanha: 'campaign_id', dias: 'weekdays', entrega: 'delivery_mode' };
+const PROG = {
+  rss: { rota: '/portal/rss-schedules', nome: 'rss-schedule', chave: /^\w{32}$/, excluir: 'deleteSchedule', ligar: 'toggleSchedule', desligar: 'toggleSchedule', rodar: 'runSchedule',
+    campos: { ...COMUNS, nome: 'name', url: 'feed_url', horas: 'time_posts', inicio: 'start_date', fim: 'end_date', ativo: 'status', resumo: 'accept_caption', semLink: 'deny_link', incluir: 'include_keywords', ignorar: 'ignore_keywords' } },
+  ia: { rota: '/portal/ai-publishing', nome: 'ai-publishing', chave: /^\d+$/, excluir: 'deleteRun', ligar: 'startRun', desligar: 'stopRun', rodar: 'runNow',
+    campos: { ...COMUNS, nome: 'runName', horas: 'time_slots', inicio: 'start_at', fim: 'end_at', ativo: 'enabled', instrucoes: 'selectedPromptIds', imagem: 'include_media', tom: 'tone', idioma: 'language', hashtags: 'include_hashtags', cta: 'include_cta', emoji: 'allow_emoji', porVez: 'run_budget', porMes: 'monthly_budget' } },
+};
+const erro = (m, status = 400) => Object.assign(new Error(m), { status });
+const prog = tipo => PROG[tipo] || (() => { throw erro('Tipo inválido.', 404); })();
+const chave = (p, id) => { if (!p.chave.test(id || '')) throw erro('Programação inválida.'); return p === PROG.ia ? +id : id; };
+const DIAS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], MESES = { Feb: 'fev', Apr: 'abr', May: 'mai', Aug: 'ago', Sep: 'set', Oct: 'out', Dec: 'dez' };
+const mesPt = s => s.replace(/\b(Feb|Apr|May|Aug|Sep|Oct|Dec)\b/g, m => MESES[m]);
+const lerProgramacoes = t => t.split(/wire:key="(?:rss-row|ai-run)-\d+"/).slice(1).map(a => {
+  const trecho = (de, ate) => { const i = a.indexOf(de); return i < 0 ? '' : a.slice(a.indexOf('>', i) + 1, a.indexOf(ate, i)); };
+  const status = texto(trecho('schedule-feed-status', 'schedule-feed-body') + '>').replace(/>$/, '').trim(), [rascunhos, publicados, fila, falhas] = [...trecho('schedule-outcomes', '</div>').matchAll(/<strong>(\d+)/g)].map(m => +m[1]);
+  return {
+    id: a.match(/\/(\w+)\/edit"/)[1], nome: texto(a.match(/<h2\b[^>]*>(.*?)<\/h2>/s)[1]), fonte: ps(a)[0] || '', entrega: texto(trecho('schedule-mode', '</span>')), status, amostra: a.includes('fa-flask'),
+    ativo: a.includes('stopRun(') || (a.includes('toggleSchedule(') && !/paus|expir/i.test(status)),
+    dias: [...trecho('schedule-weekdays', '</div>').matchAll(/<span class="([^"]*)"/g)].flatMap((m, i) => m[1].includes('is-selected') ? DIAS[i] : []), horas: trecho('schedule-time-slots', '</div>').match(/\d\d:\d\d/g) || [],
+    proxima: mesPt(texto(a.slice(a.indexOf('schedule-next-run')).match(/<strong>(.*?)<\/strong>/s)?.[1] || '')), aviso: texto(trecho('schedule-feed-notice', '</div>')), numeros: { rascunhos, publicados, fila, falhas },
+  };
+});
+export const programacoes = async (base, tipo) => paginas(base, prog(tipo).rota, lerProgramacoes);
+const formProg = (base, p, id) => componente(base, `${p.rota}/${id ? `${chave(p, id)}/edit` : 'create'}`, `${p.nome}-form`);
+const lerInstrucoes = t => [...t.matchAll(/wire:key="prompt-(\d+)".*?<span>(.*?)<\/span>/gs)].map(m => ({ id: m[1], texto: texto(m[2]) }));
+const opcoesDe = (t, campo) => Object.fromEntries([...(t.match(new RegExp(`<select\\b[^>]*wire:model[^=]*="${campo}"[^>]*>(.*?)</select>`, 's'))?.[1] || '').matchAll(/value="([^"]+)"[^>]*>([^<]*)/g)].map(m => [m[1], texto(m[2])]));
+export async function lerProgramacao(base, tipo, id) {
+  const p = prog(tipo), c = await formProg(base, p, id), d = (await c.chamar('$refresh')).data;
+  const r = { id: id || null, ...Object.fromEntries(Object.entries(p.campos).map(([k, v]) => [k, d[v]])) };
+  for (const k of ['contas', 'rotulos', 'instrucoes']) if (r[k]) r[k] = r[k].map(String);
+  return { ...r, campanha: String(r.campanha || ''), dias: r.dias.map(x => x.toLowerCase()), ...(tipo === 'ia' ? { biblioteca: lerInstrucoes(c.t), tons: opcoesDe(c.t, 'tone'), idiomas: opcoesDe(c.t, 'language') } : {}) };
+}
+export async function salvarProgramacao(base, tipo, id, campos) {
+  const p = prog(tipo), c = await formProg(base, p, id);
+  const u = Object.fromEntries(Object.entries(p.campos).filter(([k]) => k in campos).map(([k, v]) => [v, campos[k]]));
+  if (tipo === 'rss' && u.weekdays) u.weekdays = u.weekdays.map(x => x[0].toUpperCase() + x.slice(1));
+  const r = await c.chamar('save', [], u); conferir(r);
+  if (!r.foi) throw new Error('O Planner não confirmou. Confira a lista antes de repetir.');
+  return { mensagem: 'Pronto.' };
+}
+export async function acaoProgramacao(base, tipo, id, acao) {
+  const p = prog(tipo); if (!['excluir', 'ligar', 'desligar', 'rodar'].includes(acao)) throw erro('Ação inválida.');
+  const x = (await programacoes(base, tipo)).find(i => i.id === id); if (!x) throw erro('Não encontrei esta programação no Planner.', 404);
+  if ((acao === 'ligar' && x.ativo) || (acao === 'desligar' && !x.ativo)) return { mensagem: 'Pronto.' }; // RSS has a single on/off switch: never flip it the wrong way
+  const c = await componente(base, p.rota, `${p.nome}-index`);
+  return conferir(await c.chamar(p[acao], [chave(p, id)]));
+}
+export async function atividade(base, tipo, id) {
+  const p = prog(tipo), r = await (await componente(base, p.rota, `${p.nome}-index`)).chamar('showActivity', [chave(p, id)]);
+  const i = r.html.indexOf('role="dialog"'); if (i < 0) throw erro('Não encontrei esta programação no Planner.', 404);
+  return r.html.slice(r.html.indexOf('</header>', i)).replace(/<(a|button|script|style)\b.*?<\/\1>/gs, '').split(/<\/(?:p|strong|div|summary)>/).map(l => mesPt(texto(l))).filter(Boolean);
+}
+export async function previaRss(base, { url, incluir = '', ignorar = '' }) {
+  const r = await (await formProg(base, PROG.rss)).chamar('previewFeed', [], { feed_url: String(url || ''), include_keywords: String(incluir), ignore_keywords: String(ignorar) }); conferir(r);
+  return { titulo: r.data.feedPreview?.title || '', itens: (r.data.feedPreview?.items || []).slice(0, 10).map(i => ({ titulo: i.title, entra: !!i.matches })) };
+}
+export async function criarInstrucao(base, t) { const r = await (await formProg(base, PROG.ia)).chamar('addPrompt', [], { newPrompt: String(t || '') }); conferir(r); return lerInstrucoes(r.html); }
+export const excluirInstrucao = async (base, id) => conferir(await (await formProg(base, PROG.ia)).chamar('deletePrompt', [chave(PROG.ia, id)]));
+
+// ---------- importar planilha ----------
+// Uses the composer, not the Planner's own bulk import: posts created there do not open, list or delete in the Planner (checked on 10.0.6).
+const COLUNAS = { legenda: 'legenda', caption: 'legenda', texto: 'legenda', arquivo: 'arquivo', midia: 'arquivo', 'mídia': 'arquivo', data: 'data', schedule_time: 'data', quando: 'data', hora: 'hora', link: 'link' }, MAX_LINHAS = 500;
+function celulas(t) {
+  t = t.replace(/^\uFEFF/, ''); const cab = t.split(/\r?\n/)[0], sep = [';', '\t', ','].reduce((a, b) => cab.split(b).length > cab.split(a).length ? b : a);
+  const linhas = [[]]; let v = '', aspas = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (aspas) { if (c !== '"') v += c; else if (t[i + 1] === '"') { v += '"'; i++; } else aspas = false; }
+    else if (c === '"' && !v) aspas = true;
+    else if (c === sep) { linhas.at(-1).push(v); v = ''; }
+    else if (c === '\n') { linhas.at(-1).push(v); v = ''; linhas.push([]); }
+    else if (c !== '\r') v += c;
+  }
+  if (aspas) throw erro('A planilha tem aspas abertas e não fechadas.');
+  linhas.at(-1).push(v);
+  return linhas;
+}
+// "30/12/2026 9:00" or "2026-12-30 09:00" -> "2026-12-30T09:00"; null when it is not a real date
+function dataHora(s) {
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})[ ,T]+(\d{1,2}):(\d{2})(?::\d{2})?$/), n = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T]+(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!m && !n) return null;
+  const [a, me, d, h, mi] = (m ? [m[3], m[2], m[1], m[4], m[5]] : n.slice(1)).map(Number), z = x => String(x).padStart(2, '0');
+  const x = new Date(a, me - 1, d, h, mi);
+  return x.getMonth() === me - 1 && x.getDate() === d && x.getHours() === h && x.getMinutes() === mi ? `${a}-${z(me)}-${z(d)}T${z(h)}:${z(mi)}` : null;
+}
+export function lerPlanilha(t) {
+  const [cab, ...linhas] = celulas(String(t || '')), cols = cab.map(c => COLUNAS[c.trim().toLowerCase()]);
+  if (!cols.includes('legenda')) throw erro('Não achei a coluna "legenda" na primeira linha. Baixe o modelo e preencha.');
+  const r = linhas.map((l, i) => ({ n: i + 2, ...Object.fromEntries(cols.flatMap((c, k) => c ? [[c, (l[k] || '').trim()]] : [])) })).filter(l => l.legenda || l.data || l.link || l.arquivo);
+  if (r.length > MAX_LINHAS) throw erro(`A planilha tem ${r.length} posts. Envie até ${MAX_LINHAS} por vez.`);
+  return r.map(({ n, legenda, data = '', hora = '', link = '', arquivo = '' }) => {
+    const cheia = `${data} ${hora}`.trim(), quando = cheia ? dataHora(cheia) : '';
+    return { n, legenda: [legenda, link].filter(Boolean).join('\n\n'), quando: quando || '', arquivo, erro: !legenda ? 'Falta a legenda.' : quando === null ? 'Data inválida. Use 30/12/2026 09:00.' : quando && new Date(quando) <= new Date() ? 'Essa data já passou.' : '' };
+  });
+}
+// The upload swaps spaces and accents in names for "_", so both forms count as the same file.
+const nomeSimples = s => s.replace(/[^\w.\-]+/g, '_').toLowerCase();
+async function acharArquivo(base, nome) {
+  for (const q of new Set([nomeSimples(nome), nome])) { const a = (await biblioteca(base, 1, q)).data.find(x => nomeSimples(x.name) === nomeSimples(nome)); if (a) return itemMidia(a); }
+  throw erro(`Não achei o arquivo "${nome}" na aba Arquivos.`);
+}
+// A row with a date is scheduled; without one it becomes a draft. "a.png | b.png" makes a carousel.
+export async function enviarPlanilha(base, { linhas, ids, campanha, rotulos }, log = console.log) {
+  const pl = await abrir(base), feitos = [], recusados = [];
+  const escolhidas = acharContas(pl, ids);
+  for (const l of linhas) {
+    const modo = l.quando ? 'agendar' : 'rascunho';
+    try {
+      conferirData(modo, l.quando);
+      const midias = [];
+      for (const a of (l.arquivo || '').split('|').map(x => x.trim()).filter(Boolean)) midias.push(await acharArquivo(base, a));
+      const { composer: c } = await pl.chamar('openComposer');
+      if (c.editing_post_id || c.caption) throw Object.assign(new Error(TELA), { status: 500 });
+      if (l.quando) conferirRelogio(c.schedule_slots?.[0]);
+      await compor(pl, { ids, midias, legenda: l.legenda, modo, quando: l.quando, campanha, rotulos }, midias.length ? {} : { 'composer.media_type': 'text' });
+      await gravar(pl, modo, formatoRede(escolhidas, midias[0] && !midias[0].isImage ? 'reels' : 'feed'));
+      feitos.push(l.n); log(`linha ${l.n}: ${l.quando ? `agendada para ${l.quando.replace('T', ' ')}` : 'rascunho salvo'}`);
+    } catch (e) {
+      recusados.push(l.n); log(`linha ${l.n}: ${e.message}`);
+      // Only a clear refusal lets the next row go; three in a row usually mean the plan's limit.
+      if (e.status !== 400 || recusados.length >= 3 && !feitos.some(n => n > recusados.at(-3))) throw new Error(`Parei na linha ${l.n}: ${e.message} Já foram criados ${feitos.length} de ${linhas.length}${feitos.length ? ` (linhas ${feitos.join(', ')}). Tire essas linhas antes de repetir` : ''}.`);
+    }
+  }
+  return { feitos, recusados };
+}
+
 export async function sair(base) {
   const t = await pagina(base, '/portal/publishing/drafts');
   await fetch(`${base}/logout`, { method: 'POST', headers: { 'X-Fabrica': '1', 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ _token: t.match(/data-csrf="([^"]+)"/)?.[1] || '' }) });
@@ -264,22 +406,19 @@ export async function enviar(base, dir, { quando, ids, arquivo, modo = quando ? 
   const legenda = peca.legenda || '';
 
   const pl = await abrir(base);
-  const escolhidas = ids.map(id => pl.contas.find(c => c.id === id) || (() => { throw new Error(`Conta não encontrada: ${id}. Veja os números com: node motor/planner.mjs contas`); })());
+  const escolhidas = acharContas(pl, ids);
   if (!escolhidas.length) throw new Error('Diga em qual conta enviar.');
   const formato = peca.tipo.startsWith('story') ? 'stories' : /\.mp4$/i.test(arquivos[0]) ? 'reels' : 'feed';
   const sem = escolhidas.filter(c => formato === 'stories' && !COM_FORMATO.includes(c.rede));
   if (sem.length) throw new Error(`Story só sai no Instagram e no Facebook. Tire: ${sem.map(c => `${c.nome} (${c.rede})`).join(', ')}`);
 
-  // The Planner suggests "now" in the account's time zone: if it is far from this computer's clock, the post would go out at the wrong time.
-  const sugerido = (await pl.chamar('openComposer')).composer.schedule_slots?.[0];
-  if (modo === 'agendar' && sugerido && Math.abs(new Date(sugerido) - Date.now()) > 50 * 60000) throw new Error(`O relógio do Planner (${sugerido}) não bate com o deste computador. Ajuste o fuso no perfil do Planner.`);
+  const { composer } = await pl.chamar('openComposer');
+  if (modo === 'agendar') conferirRelogio(composer.schedule_slots?.[0]);
 
   const midias = [];
   for (const a of arquivos) { midias.push(await pl.subir(path.join(dir, a))); log(`mídia enviada: ${a}`); }
-  const c = (await pl.chamar('$refresh', [], { 'composer.account_ids': ids, 'composer.media_items': midias, 'composer.caption': legenda, ...horario(modo, quando), ...grupos(campanha, rotulos) })).composer;
-  if (c.media_items?.length !== midias.length || c.caption !== legenda || String(c.account_ids) !== String(ids) || (modo === 'agendar' && String(c.schedule_slots) !== quando)) throw new Error(TELA);
-  const redes = [...new Set(escolhidas.map(x => x.rede))].filter(r => COM_FORMATO.includes(r));
-  const mensagem = await gravar(pl, modo, Object.fromEntries(redes.map(x => [`composer.network_options.${x}.post_to`, formato])));
+  await compor(pl, { ids, midias, legenda, modo, quando, campanha, rotulos });
+  const mensagem = await gravar(pl, modo, formatoRede(escolhidas, formato));
   salvarJson(path.join(dir, 'planner.json'), { em: new Date().toISOString(), modo, quando: modo === 'agendar' ? quando : null, contas: escolhidas, arquivos, formato });
   return { contas: escolhidas, formato, arquivos, mensagem };
 }

@@ -635,6 +635,29 @@ rota('POST', '/api/planner/subir', async req => {
 rota('GET', '/api/planner/marca', async req => mp('lerMarca', qs(req, 'conta') || ''));
 rota('PUT', '/api/planner/marca', async (req, b) => mp('salvarMarca', String(b.conta ?? ''), b));
 rota('DELETE', '/api/planner/marca', async req => mp('excluirMarca', qs(req, 'conta') || ''));
+rota('GET', '/api/planner/programacoes/:tipo', async (req, b, { tipo }) => mp('programacoes', tipo));
+rota('POST', '/api/planner/programacoes/:tipo', async (req, b, { tipo }) => mp('salvarProgramacao', tipo, null, b));
+rota('GET', '/api/planner/programacoes/:tipo/:id', async (req, b, { tipo, id }) => mp('lerProgramacao', tipo, id === 'nova' ? null : id));
+rota('PUT', '/api/planner/programacoes/:tipo/:id', async (req, b, { tipo, id }) => mp('salvarProgramacao', tipo, id, b));
+rota('GET', '/api/planner/programacoes/:tipo/:id/atividade', async (req, b, { tipo, id }) => mp('atividade', tipo, id));
+rota('POST', '/api/planner/programacoes/:tipo/:id/:acao', async (req, b, { tipo, id, acao }) => mp('acaoProgramacao', tipo, id, acao));
+rota('POST', '/api/planner/rss-previa', async (req, b) => mp('previaRss', b));
+rota('POST', '/api/planner/instrucoes', async (req, b) => mp('criarInstrucao', b.texto));
+rota('DELETE', '/api/planner/instrucoes/:id', async (req, b, { id }) => mp('excluirInstrucao', id));
+rota('POST', '/api/planner/planilha/ler', async (req, b) => (await motorPlanner()).lerPlanilha(b.texto));
+rota('POST', '/api/planner/planilha', async (req, b) => {
+  if (!Array.isArray(b.ids) || !b.ids.length) throw Object.assign(new Error('Escolha ao menos uma conta'), { status: 400 });
+  if (!Array.isArray(b.linhas) || !b.linhas.length || b.linhas.length > 500) throw Object.assign(new Error('Nenhuma linha para importar'), { status: 400 });
+  const titulo = 'Planner: importar planilha';
+  if ([...jobs.values()].some(j => j.status === 'rodando' && j.titulo === titulo)) throw Object.assign(new Error('Já existe uma importação em andamento'), { status: 409 });
+  const { enviarPlanilha } = await motorPlanner(), base = basePonte(), j = novoJob(titulo);
+  executar(j, async () => {
+    const linhas = b.linhas.map(l => ({ n: +l.n, legenda: String(l.legenda || ''), quando: String(l.quando || ''), arquivo: String(l.arquivo || '') }));
+    const r = await enviarPlanilha(base, { linhas, ids: b.ids.map(String), campanha: b.campanha, rotulos: b.rotulos }, t => logar(j, t));
+    return { resumo: `${r.feitos.length} post(s) criados no Planner.${r.recusados.length ? ` Linhas recusadas: ${r.recusados.join(', ')}.` : ''}` };
+  });
+  return { job: j.id };
+});
 rota('POST', '/api/planner/sair', async () => (await motorPlanner()).sair(basePonte()));
 rota('POST', '/api/planner/enviar', async (req, b) => {
   const pasta = seguro(b.pasta, 'saida');

@@ -1,7 +1,7 @@
 // Telas do Planner com o visual do Estúdio. O Planner é só o motor: login, contas, fila, publicação e limites do plano.
 import { $, $$, S, esc, ico, pintarIcones, api, aviso, falhou, modal, quando, ehVideo, acompanhar, tela } from './app.js';
 
-const ABAS = [['painel', 'Resumo'], ['calendario', 'Calendário'], ['fila', 'Fila'], ['rascunhos', 'Rascunhos'], ['campanhas', 'Campanhas'], ['rotulos', 'Rótulos'], ['legendas', 'Legendas'], ['arquivos', 'Arquivos'], ['marca', "Marca d'água"], ['canais', 'Canais']];
+const ABAS = [['painel', 'Resumo'], ['calendario', 'Calendário'], ['fila', 'Fila'], ['rascunhos', 'Rascunhos'], ['campanhas', 'Campanhas'], ['rotulos', 'Rótulos'], ['legendas', 'Legendas'], ['planilha', 'Planilha'], ['rss', 'RSS'], ['ia', 'Posts por IA'], ['arquivos', 'Arquivos'], ['marca', "Marca d'água"], ['canais', 'Canais']];
 const REDES = { instagram: 'Instagram', instagram_unofficial: 'Instagram (não oficial)', facebook: 'Facebook', x: 'X', tiktok: 'TikTok', linkedin: 'LinkedIn', linkedin_profile: 'LinkedIn', linkedin_page: 'LinkedIn (página)' };
 const nomeRede = r => REDES[r] || r;
 const STATUS = { Published: 'Publicado', Processing: 'Publicando', Failed: 'Falhou', Pending: 'Agendado' };
@@ -33,10 +33,10 @@ export async function telaPlanner(q) {
   const p = await api('/api/planner');
   const completo = `http://${location.hostname}:${p.porta}/portal/dashboard`;
   tela.innerHTML = `<div class="cab"><div><h1>Planner</h1><p class="sub">Agenda, fila, campanhas, legendas e arquivos das suas redes.</p></div>
-    <div class="linha"><a class="btn ghost" href="${completo}" target="_blank" rel="noopener" title="RSS, importação em lote, Estúdio de IA, equipe e plano">Painel completo</a><a class="btn" href="#/pecas">${ico('mais')}Agendar peça</a></div></div>
+    <div class="linha"><a class="btn ghost" href="${completo}" target="_blank" rel="noopener" title="Estúdio de IA, equipe e plano">Painel completo</a><a class="btn" href="#/pecas">${ico('mais')}Agendar peça</a></div></div>
     <div class="chips" style="margin-bottom:16px">${ABAS.map(([k, n]) => `<a class="chip ${k === aba ? 'on' : ''}" href="#/planner?aba=${k}">${n}</a>`).join('')}</div><div id="pl"><div class="sub">Carregando…</div></div>`;
   const el = $('#pl');
-  comLogin(el, () => ({ painel: () => painel(el), calendario: () => calendario(el, q.get('mes')), fila: () => fila(el, q.get('filtro') || ''), rascunhos: () => rascunhos(el), campanhas: () => grupos(el, 'campanhas'), rotulos: () => grupos(el, 'rotulos'), legendas: () => legendas(el), arquivos: () => arquivos(el), marca: () => marca(el), canais: () => canais(el, p) })[aba]()); // not awaited: the header shows at once
+  comLogin(el, () => ({ painel: () => painel(el), calendario: () => calendario(el, q.get('mes')), fila: () => fila(el, q.get('filtro') || ''), rascunhos: () => rascunhos(el), campanhas: () => grupos(el, 'campanhas'), rotulos: () => grupos(el, 'rotulos'), legendas: () => legendas(el), arquivos: () => arquivos(el), planilha: () => planilha(el), rss: () => programacoes(el, 'rss'), ia: () => programacoes(el, 'ia'), marca: () => marca(el), canais: () => canais(el, p) })[aba]()); // not awaited: the header shows at once
 }
 // Draws only if the user is still on this screen.
 const desenhar = (el, html) => { if (!el.isConnected) return false; el.innerHTML = html; return true; };
@@ -230,6 +230,129 @@ async function marca(el, conta = '') {
   };
 }
 
+// ---------- programações: feed RSS e IA ----------
+const DIAS = { mon: 'Seg', tue: 'Ter', wed: 'Qua', thu: 'Qui', fri: 'Sex', sat: 'Sáb', sun: 'Dom' };
+const ENTREGA = { draft: 'Só criar rascunhos', automatic: 'Publicar sozinho' };
+const PROG = {
+  rss: { novo: 'Novo feed', sub: 'Transforma cada artigo novo de um site em post. Quem roda é o Planner: o computador pode ficar desligado.', vazio: 'Nenhum feed. Use o endereço RSS de um blog ou site de notícias.',
+    nota: 'O Planner tem um defeito aqui: os rascunhos que o RSS cria não aparecem em Rascunhos e não abrem para editar. O que foi criado aparece em <b>Atividade</b>.' },
+  ia: { novo: 'Nova programação', sub: 'A IA do Planner escreve posts a partir das suas instruções, nos dias e horários escolhidos. Gasta créditos de IA do plano.', vazio: 'Nenhuma programação de IA.',
+    nota: 'Antes de confiar nos rascunhos daqui, faça um teste: os que o RSS do Planner cria não aparecem em Rascunhos, e a IA pode ter o mesmo defeito.' },
+};
+async function programacoes(el, tipo) {
+  const g = PROG[tipo], itens = await api(`/api/planner/programacoes/${tipo}`), refazer = () => comLogin(el, () => programacoes(el, tipo));
+  if (!desenhar(el, `<div class="linha" style="justify-content:space-between;margin-bottom:12px"><p class="sub" style="flex:1">${g.sub}</p><button class="btn" id="plNovo">${ico('mais')}${g.novo}</button></div>
+    <div class="nota info" style="margin-bottom:12px">${g.nota}</div>
+    ${itens.length ? `<div class="lista">${itens.map(x => `<div class="card pl-prog"><div class="linha" style="justify-content:space-between"><b>${esc(x.nome)}</b><span class="tag ${x.ativo ? 'ok' : ''}">${esc(x.status)}</span></div>
+      <div class="sub">${esc([x.fonte, x.entrega, x.dias.map(d => DIAS[d]).join(', '), x.horas.join(', ')].filter(Boolean).join(' · '))}</div>
+      ${x.amostra ? '<div class="sub">Exemplo do Planner. Não publica nada.</div>' : `<div class="sub">${x.ativo ? `Próxima: ${esc(x.proxima)} · ` : ''}${x.numeros.rascunhos} rascunhos, ${x.numeros.publicados} publicados, ${x.numeros.fila} na fila, ${x.numeros.falhas} falhas</div>${x.ativo && x.aviso ? `<div class="sub">${esc(x.aviso)}</div>` : ''}`}
+      <div class="linha"><button class="btn ghost peq" data-id="${esc(x.id)}">${ico('editar')}Editar</button>${x.amostra ? '' : `<button class="btn ghost peq" data-ativ="${esc(x.id)}">Atividade</button><button class="btn ghost peq" data-acao="${x.ativo ? 'desligar' : 'ligar'}" data-de="${esc(x.id)}">${x.ativo ? 'Pausar' : 'Ligar'}</button>${x.ativo ? `<button class="btn ghost peq" data-acao="rodar" data-de="${esc(x.id)}">Rodar agora</button>` : ''}`}</div></div>`).join('')}</div>` : `<div class="card vazio">${g.vazio}</div>`}`)) return;
+  pintarIcones(el);
+  $('#plNovo', el).onclick = () => editarProgramacao(tipo, null, refazer);
+  $$('[data-id]', el).forEach(b => (b.onclick = () => editarProgramacao(tipo, b.dataset.id, refazer)));
+  $$('[data-ativ]', el).forEach(b => (b.onclick = async () => { const l = await carregar(`/api/planner/programacoes/${tipo}/${b.dataset.ativ}/atividade`); if (l) modal(`<h2>Atividade</h2><div class="lista" style="margin:14px 0">${l.map(t => `<div class="sub">${esc(t)}</div>`).join('') || '<div class="sub">Nada ainda.</div>'}</div><div class="linha" style="justify-content:flex-end"><button class="btn ghost" data-fechar>Fechar</button></div>`); }));
+  $$('[data-acao]', el).forEach(b => (b.onclick = async () => {
+    const x = itens.find(i => i.id === b.dataset.de), a = b.dataset.acao;
+    if (a !== 'desligar' && !confirm(`${a === 'ligar' ? 'Ligar' : 'Rodar agora'} "${x.nome}"? Modo: ${x.entrega}.${tipo === 'ia' ? ' Gasta créditos de IA.' : ''}`)) return;
+    $$('button', el).forEach(i => (i.disabled = true));
+    try { await api(`/api/planner/programacoes/${tipo}/${x.id}/${a}`, { method: 'POST' }); aviso({ ligar: 'Ligada', desligar: 'Pausada', rodar: 'Pedido enviado. Veja em Atividade.' }[a]); } catch (e) { falhou(e); }
+    refazer();
+  }));
+}
+const marcar = (id, nome, v) => `<label class="chip"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}> ${nome}</label>`;
+async function editarProgramacao(tipo, id, refazer) {
+  const rss = tipo === 'rss', url = `/api/planner/programacoes/${tipo}`, d = await carregar(`${url}/${id || 'nova'}`); if (!d) return;
+  let contas, gs; try { [contas, gs] = await Promise.all([api('/api/planner/contas'), listaGrupos()]); } catch (e) { $('#modal').hidden = true; return falhou(e); }
+  if ($('#modal').hidden) return; // closed while loading
+  if (!id) Object.assign(d, { ativo: false }, rss ? {} : { idioma: 'pt' });
+  const hora = h => `<input class="inp" type="time" value="${esc(h)}" aria-label="Horário" style="width:120px">`;
+  const lib = l => l.map(i => `<div class="item"><label class="grow linha"><input type="checkbox" value="${esc(i.id)}" ${d.instrucoes.includes(i.id) ? 'checked' : ''}><span class="grow">${esc(i.texto)}</span></label><button class="btn ghost peq perigo" data-del="${esc(i.id)}" aria-label="Excluir instrução">${ico('lixo')}</button></div>`).join('') || '<div class="sub">Escreva a primeira instrução acima.</div>';
+  modal(`<h2>${id ? esc(d.nome || 'Programação') : PROG[tipo].novo}</h2><div class="form" style="margin-top:14px">
+    ${rss ? `<label class="campo">Endereço do feed (RSS)<div class="linha"><input class="inp" id="pUrl" type="url" style="flex:1" value="${esc(d.url || '')}" placeholder="https://site.com/feed"><button class="btn ghost" id="pVer">Ver artigos</button></div></label><div id="pPrevia"></div>` : ''}
+    <label class="campo">Nome<input class="inp" id="pNome" value="${esc(d.nome || '')}" maxlength="120"></label>
+    ${rss ? '' : `<div class="campo"><b>Instruções para a IA</b><div class="linha" style="margin:6px 0"><textarea class="inp" id="pNova" rows="2" style="flex:1" placeholder="Ex.: dica curta de cuidados com a pele no inverno" aria-label="Nova instrução"></textarea><button class="btn ghost" id="pAdd">Adicionar</button></div><div class="lista pl-contas" id="pLib">${lib(d.biblioteca)}</div></div>`}
+    <div class="campo"><b>Onde publicar</b>${camposContas(contas, d.contas)}</div>
+    <div class="campo"><b>Dias</b><div class="chips" id="pDias" style="margin-top:6px">${Object.entries(DIAS).map(([k, n]) => `<label class="chip"><input type="checkbox" value="${k}" ${d.dias.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div></div>
+    <div class="campo"><b>Horários</b><div class="linha" id="pHoras" style="margin-top:6px;flex-wrap:wrap">${(d.horas.length ? d.horas : ['09:00']).map(hora).join('')}<button class="btn ghost peq" id="pHora">${ico('mais')}Horário</button></div></div>
+    <div class="linha"><label class="campo" style="flex:1">Começa em<input class="inp" type="date" id="pIni" value="${esc(d.inicio || '')}"></label><label class="campo" style="flex:1">Termina em<input class="inp" type="date" id="pFim" value="${esc(d.fim || '')}"></label></div>
+    ${rss ? `<div class="linha"><label class="campo" style="flex:1">Só artigos com estas palavras<input class="inp" id="pInc" value="${esc(d.incluir || '')}" placeholder="separe por vírgula"></label><label class="campo" style="flex:1">Pular artigos com estas palavras<input class="inp" id="pIgn" value="${esc(d.ignorar || '')}" placeholder="separe por vírgula"></label></div>
+      <div class="chips">${marcar('pResumo', 'Incluir o resumo', d.resumo)}${marcar('pSemLink', 'Sem o link do artigo', d.semLink)}</div>`
+    : `<div class="linha"><label class="campo" style="flex:1">Tom${sel('pTom', d.tons, d.tom)}</label><label class="campo" style="flex:1">Idioma${sel('pIdioma', d.idiomas, d.idioma)}</label><label class="campo" style="flex:1">Mídia${sel('pImg', { disable: 'Só texto', ai_image: 'Imagem feita pela IA' }, d.imagem)}</label></div>
+      <div class="chips">${marcar('pHash', 'Hashtags', d.hashtags)}${marcar('pCta', 'Chamada para ação', d.cta)}${marcar('pEmoji', 'Emojis', d.emoji)}</div>
+      <div class="linha"><label class="campo" style="flex:1">Máximo de créditos por vez<input class="inp" type="number" min="1" id="pVez" value="${esc(d.porVez)}"></label><label class="campo" style="flex:1">Máximo de créditos por mês<input class="inp" type="number" min="1" id="pMes" value="${esc(d.porMes)}"></label></div>`}
+    <div class="linha" style="align-items:flex-start">${camposGrupos(gs, d.campanha, d.rotulos)}</div>
+    <label class="campo">O que fazer com cada post<select class="inp" id="pEnt">${Object.entries(ENTREGA).map(([k, n]) => `<option value="${k}" ${k === d.entrega ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div class="chips">${marcar('pAtivo', 'Programação ligada', d.ativo)}</div>
+    ${rodape(id)}</div>`, (c, fechar) => {
+    const agir = acao(c, fechar, refazer), v = k => $(k, c).value.trim(), on = k => $(k, c).checked;
+    ligarContas(c);
+    $('#pHora', c).onclick = e => e.currentTarget.insertAdjacentHTML('beforebegin', hora(''));
+    if (rss) $('#pVer', c).onclick = async e => {
+      e.preventDefault(); const p = $('#pPrevia', c); p.innerHTML = '<div class="sub">Lendo o feed…</div>';
+      try { const r = await api('/api/planner/rss-previa', { body: { url: v('#pUrl'), incluir: v('#pInc'), ignorar: v('#pIgn') } }); p.innerHTML = `<div class="nota info"><b>${esc(r.titulo)}</b>${r.itens.map(i => `<div>${i.entra ? '✓' : '✕ (filtro)'} ${esc(i.titulo)}</div>`).join('') || '<div>Sem artigos.</div>'}</div>`; } catch (x) { p.innerHTML = ''; falhou(x); }
+    };
+    else {
+      const ligarLib = () => $$('[data-del]', c).forEach(b => (b.onclick = async () => {
+        if (!confirm('Excluir esta instrução da biblioteca do Planner?')) return;
+        try { await api(`/api/planner/instrucoes/${b.dataset.del}`, { method: 'DELETE' }); b.closest('.item').remove(); } catch (x) { falhou(x); }
+      }));
+      ligarLib();
+      $('#pAdd', c).onclick = async e => {
+        const texto = v('#pNova'), b = e.currentTarget; if (!texto) return aviso('Escreva a instrução', true);
+        b.disabled = true;
+        try {
+          const antes = $$('#pLib .item input', c).map(i => i.value); d.instrucoes = $$('#pLib input:checked', c).map(i => i.value);
+          const l = await api('/api/planner/instrucoes', { body: { texto } }); d.instrucoes.push(...l.map(i => i.id).filter(i => !antes.includes(i)));
+          $('#pLib', c).innerHTML = lib(l); pintarIcones(c); ligarLib(); $('#pNova', c).value = '';
+        } catch (x) { falhou(x); }
+        b.disabled = false;
+      };
+    }
+    $('[data-salvar]', c).onclick = () => {
+      const b = { nome: v('#pNome'), contas: lerContas(c), dias: $$('#pDias input:checked', c).map(i => i.value), horas: [...new Set($$('#pHoras input', c).map(i => i.value).filter(Boolean))].sort(), inicio: v('#pIni'), fim: v('#pFim'), entrega: v('#pEnt'), ativo: on('#pAtivo'), ...lerGrupos(c),
+        ...(rss ? { url: v('#pUrl'), incluir: v('#pInc'), ignorar: v('#pIgn'), resumo: on('#pResumo'), semLink: on('#pSemLink') } : { instrucoes: $$('#pLib input:checked', c).map(i => i.value), tom: v('#pTom'), idioma: v('#pIdioma'), imagem: v('#pImg'), hashtags: on('#pHash'), cta: on('#pCta'), emoji: on('#pEmoji'), porVez: +v('#pVez'), porMes: +v('#pMes') }) };
+      const falta = !b.nome ? 'Dê um nome' : rss && !b.url ? 'Informe o endereço do feed' : !rss && !b.instrucoes.length ? 'Escolha ao menos uma instrução' : !b.contas.length ? 'Escolha ao menos uma conta' : !b.dias.length ? 'Escolha ao menos um dia' : !b.horas.length ? 'Informe um horário' : '';
+      if (falta) return aviso(falta, true);
+      if (b.ativo && !confirm(`Ligar agora em ${nomes(contas.filter(x => b.contas.includes(x.id)))}? ${b.entrega === 'automatic' ? 'Os posts saem sozinhos, sem você revisar.' : 'Os posts viram rascunho.'}${rss ? '' : ' Gasta créditos de IA.'}`)) return;
+      agir(() => api(id ? `${url}/${id}` : url, { method: id ? 'PUT' : 'POST', body: b }), 'Salvo no Planner');
+    };
+    if (id) $('[data-excluir]', c).onclick = () => confirm(`Excluir "${d.nome}" do Planner? Os posts já criados continuam. Não dá para desfazer.`) && agir(() => api(`${url}/${id}/excluir`, { method: 'POST' }), 'Excluída');
+  });
+}
+
+// ---------- importar planilha ----------
+const MODELO = '\uFEFFlegenda;data;hora;arquivo;link\r\n"Dica do dia: beba água, sua pele agradece";30/12/2030;09:00;dica.png;\r\n"Sem data, este vira rascunho";;;"capa.png | pagina2.png";https://seusite.com\r\n';
+async function planilha(el) {
+  const [contas, gs] = await Promise.all([api('/api/planner/contas'), listaGrupos()]);
+  let linhas = [];
+  if (!desenhar(el, `<p class="sub" style="margin-bottom:12px">Crie muitos posts de uma vez. Linha com data é agendada; sem data, vira rascunho. Na coluna <b>arquivo</b>, use o nome de uma imagem ou vídeo da aba <a href="#/planner?aba=arquivos">Arquivos</a> (o Instagram exige).</p>
+    <div class="form"><div class="linha"><a class="btn ghost" href="data:text/csv;charset=utf-8,${encodeURIComponent(MODELO)}" download="modelo-planner.csv">${ico('baixar')}Baixar modelo</a><label class="btn" tabindex="0">${ico('upload')}Escolher planilha (CSV)<input type="file" id="plCsv" accept=".csv,text/csv" hidden></label></div>
+    <div id="plLinhas"></div>
+    <div class="campo"><b>Onde publicar</b>${camposContas(contas, [])}</div>
+    <div class="linha" style="align-items:flex-start">${camposGrupos(gs)}</div>
+    <div class="chips">${marcar('plTudoRasc', 'Salvar tudo como rascunho', false)}</div>
+    <div class="linha" style="justify-content:flex-end"><button class="btn grande" id="plImportar" disabled>${ico('calendario')}Importar</button></div></div>`)) return;
+  pintarIcones(el); ligarContas(el);
+  const boas = () => linhas.filter(l => !l.erro);
+  $('#plCsv', el).onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    linhas = []; $('#plLinhas', el).innerHTML = '';
+    try {
+      const b = await f.arrayBuffer(); let texto; try { texto = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { texto = new TextDecoder('windows-1252').decode(b); } // Excel in Portuguese saves the second one
+      linhas = await api('/api/planner/planilha/ler', { body: { texto } });
+      $('#plLinhas', el).innerHTML = `<p style="margin-bottom:8px"><b>${esc(f.name)}</b>: ${boas().length} pronta(s)${linhas.length > boas().length ? `, ${linhas.length - boas().length} com problema (ficam de fora)` : ''}</p><div class="lista pl-contas">${linhas.map(l => `<div class="item"><span class="grow"><b>${esc(l.legenda || 'Sem legenda')}</b><div class="sub">Linha ${l.n} · ${esc([l.quando ? quando(l.quando) : l.erro ? '' : 'rascunho', l.arquivo].filter(Boolean).join(' · '))}</div>${l.erro ? `<div class="sub">${esc(l.erro)}</div>` : ''}</span><span class="tag ${l.erro ? 'erro' : 'ok'}">${l.erro ? 'Corrigir' : 'Pronta'}</span></div>`).join('') || '<div class="sub">A planilha está vazia.</div>'}</div>`;
+    } catch (x) { falhou(x); }
+    $('#plImportar', el).disabled = !boas().length;
+  };
+  $('#plImportar', el).onclick = async () => {
+    const ids = lerContas(el), rasc = $('#plTudoRasc', el).checked, vao = boas().map(l => (rasc ? { ...l, quando: '' } : l)), com = vao.filter(l => l.quando).length;
+    if (!ids.length) return aviso('Escolha ao menos uma conta', true);
+    if (!confirm(`Criar ${vao.length} post(s) em ${nomes(contas.filter(c => ids.includes(c.id)))}? ${com} agendado(s) e ${vao.length - com} rascunho(s).`)) return;
+    $('#plImportar', el).disabled = true; // the same sheet is not sent twice by accident
+    try { const { job } = await api('/api/planner/planilha', { body: { linhas: vao, ids, ...lerGrupos(el) } }); acompanhar(job, { titulo: 'Importando a planilha' }); } catch (e) { falhou(e); $('#plImportar', el).disabled = false; }
+  };
+}
+
 async function canais(el, p) {
   const c = await api('/api/planner/contas'), redes = [...new Set(c.map(x => x.rede))];
   if (!desenhar(el, `<div class="linha" style="justify-content:space-between;margin-bottom:12px"><input class="inp" id="plBusca" style="max-width:340px" placeholder="Buscar conta ou rede" aria-label="Buscar conta ou rede"><div class="linha"><button class="btn ghost" id="plSair">Sair do Planner</button><a class="btn" href="${esc(p.url)}/portal/channels" target="_blank" rel="noopener" title="As redes sociais só aceitam a conexão no site do Planner">${ico('mais')}Conectar canal</a></div></div>
@@ -250,6 +373,10 @@ const listaGrupos = () => Promise.all(['campanhas', 'rotulos'].map(t => api(`/ap
 const camposGrupos = ([cs, rs], campanha = '', rotulos = []) => `${cs.length ? `<label class="campo" style="flex:1">Campanha<select class="inp" id="plCamp"><option value="">Nenhuma</option>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === campanha ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>` : ''}
   ${rs.length ? `<div class="campo" style="flex:1"><b>Rótulos</b><div class="chips" id="plRot" style="margin-top:6px">${rs.map(r => `<label class="chip"><input type="checkbox" value="${esc(r.id)}" ${rotulos.includes(r.id) ? 'checked' : ''}> ${esc(r.nome)}</label>`).join('')}</div></div>` : ''}`;
 const lerGrupos = c => ({ ...($('#plCamp', c) ? { campanha: $('#plCamp', c).value } : {}), ...($('#plRot', c) ? { rotulos: $$('#plRot input:checked', c).map(i => i.value) } : {}) });
+// Account picker with search, inside `c`.
+const camposContas = (contas, marcadas) => `<input class="inp" id="plBusca" style="margin:6px 0" placeholder="Buscar conta ou rede" aria-label="Buscar conta ou rede"><div class="lista pl-contas" id="plContas">${[...contas].sort((a, b) => marcadas.includes(b.id) - marcadas.includes(a.id)).map(c => `<label class="item"><input type="checkbox" value="${esc(c.id)}" ${marcadas.includes(c.id) ? 'checked' : ''}><span class="grow"><b>${esc(c.nome)}</b><div class="sub">${esc(nomeRede(c.rede))} · nº ${esc(c.id)}</div></span></label>`).join('') || '<div class="sub">Nenhuma conta conectada. Conecte em Planner → Canais.</div>'}</div>`;
+const ligarContas = c => ($('#plBusca', c).oninput = e => buscar($$('#plContas .item', c), e.target.value));
+const lerContas = c => $$('#plContas input:checked', c).map(i => i.value);
 const nomes = cs => cs.map(c => `${c.nome} (${nomeRede(c.rede)})`).join(', ');
 
 async function abrirPost(x, refazer) {
@@ -275,16 +402,15 @@ export async function painelAgendar(el, pc, atual) {
   await comLogin(el, async () => {
     const [contas, gs] = await Promise.all([api('/api/planner/contas'), listaGrupos()]), ch = `planner:${pc.cliente}`, ultimas = JSON.parse(localStorage.getItem(ch) || '[]');
     const amanha = new Date(Date.now() + 864e5), u = pc.planner, video = ehVideo(atual);
-    contas.sort((a, b) => ultimas.includes(b.id) - ultimas.includes(a.id)); // accounts last used for this client come first
     if (!desenhar(el, `<div class="form">${u ? `<div class="nota info">Último envio em ${quando(u.em)}: ${esc(nomes(u.contas))}${u.quando ? `, para ${quando(u.quando)}` : u.modo === 'agora' ? ', publicado na hora' : ', como rascunho'}.</div>` : ''}
-      <div class="campo"><b>Onde publicar</b><input class="inp" id="plBusca" style="margin:6px 0" placeholder="Buscar conta ou rede" aria-label="Buscar conta ou rede"><div class="lista pl-contas">${contas.map(c => `<label class="item"><input type="checkbox" value="${esc(c.id)}" ${ultimas.includes(c.id) ? 'checked' : ''}><span class="grow"><b>${esc(c.nome)}</b><div class="sub">${esc(nomeRede(c.rede))} · nº ${esc(c.id)}</div></span></label>`).join('') || '<div class="sub">Nenhuma conta conectada. Conecte em Planner → Canais.</div>'}</div></div>
+      <div class="campo"><b>Onde publicar</b>${camposContas(contas, ultimas)}</div>
       ${camposModo('agendar', `${dataLocal(amanha)}T12:00`)}
       <div class="linha" style="align-items:flex-start">${camposGrupos(gs)}</div>
       <div class="linha" style="justify-content:space-between"><span class="sub">${video ? `Vai o vídeo que está na tela (${esc(atual)})` : `${pc.arquivos.filter(a => !ehVideo(a)).length} imagem(ns)`} e a legenda salva.</span><button class="btn grande" id="plEnviar">${ico('calendario')}Confirmar</button></div></div>`)) return;
     ligarModo(el);
-    $('#plBusca', el).oninput = e => buscar($$('.pl-contas .item', el), e.target.value);
+    ligarContas(el);
     $('#plEnviar', el).onclick = async () => {
-      const ids = $$('.pl-contas input:checked', el).map(i => i.value), m = lerModo(el), cs = contas.filter(c => ids.includes(c.id));
+      const ids = lerContas(el), m = lerModo(el), cs = contas.filter(c => ids.includes(c.id));
       if (!ids.length) return aviso('Escolha ao menos uma conta', true);
       if (!m || (m.modo !== 'rascunho' && !confirm(`${m.modo === 'agora' ? 'Publicar agora' : `Agendar para ${quando(m.quando)}`} em ${nomes(cs)}?`))) return;
       try {
