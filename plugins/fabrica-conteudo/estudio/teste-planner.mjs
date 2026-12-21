@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { criarPonte } from './ponte.mjs';
-import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost } from '../motor/planner.mjs';
+import { contas, enviar, agenda, fila, rascunhos, lerPost, salvarPost, excluirPost, painel, listarGrupos, legendas } from '../motor/planner.mjs';
 
 const ouvir = s => new Promise(ok => s.listen(0, '127.0.0.1', () => ok(s.address().port)));
 const ID = 'a'.repeat(32), excluidos = [];
@@ -33,6 +33,17 @@ const falso = http.createServer((req, res) => {
       return res.end(req.url.includes('queue')
         ? `<table><tr><th>x</th></tr><tr><td>c</td><td><i class="fa-brands fa-instagram"></i><p>Loja</p><p>@l</p></td><td><p>Post &amp; ${n}</p></td><td>30/12/2026 11:00</td><td class="z"><span class="t"> Falha </span><p>Token vencido</p></td><td><b wire:click="deleteQueueItem('${id}')"></b></td></tr></table>`
         : `<p>Topo</p><div><i class="fa-brands fa-tiktok"></i><p>Loja</p><p>@l</p><p>Atualizado</p><p>20/12/2026 14:51</p><p>Texto ${n}</p><img src="/portal/files/${ID}/preview"><b wire:click="deleteDraft(&#039;${id}&#039;)"></b></div>`);
+    }
+    // Samples cut from the real Planner pages (dashboard, campaigns, captions).
+    if (req.url === '/portal/dashboard') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<script>x = "Postagens atrasadas 99"</script><p>Um início de dia focado.</p><p>Agency Lifetime</p> <p>Expira em: 2027-01-01</p> Créditos disponíveis <b>Ilimitado</b> Postagens atrasadas <b>1</b> Postagens com falha <b>10</b> Rascunhos para continuar <b>2</b> Publicado 0 Entregue Agendado 3 Aguardando Rascunhos 1 Ainda Falha 4 Exigir'); }
+    if (req.url === '/portal/publishing/campaigns') {
+      const linha = (id, nome, desc) => `<div><span style="background-color: #ff7a00;"></span><div><p>${nome}</p>${desc ? `<p>${desc}</p>` : ''}</div></div><div><p>Status</p><p>Active</p></div><div><p>Linha do tempo</p><p>Dec 21, 2026 to Dec 31, 2026</p></div><button style="background-color: transparent;" wire:click="edit(${id})"></button><button wire:click="duplicate(${id})"></button><button wire:click="delete(${id})"></button>`;
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end(`<div wire:snapshot="${q(JSON.stringify({ data: {}, memo: { name: 'x.publishing-campaigns' } }))}"></div><script data-csrf="tk" data-update-uri="${A}/lw/update"></script><p>Criar campanha</p><span style="background-color: #2563eb;"></span>${linha(3, 'Natal &amp; Ano', 'Promo')}${linha(4, 'Sem descrição', '')}`);
+    }
+    if (req.url.startsWith('/portal/captions')) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end(req.url.endsWith('page=1') ? '<article wire:key="caption-card-53"> <div><span><i></i>Manual</span><span data-status="active">Ativo</span></div> <h2>Assinatura</h2><p>Linha 1\nLinha &amp; 2</p></article><article wire:key="caption-card-54"> <div><span><i></i>IA assistida</span><span data-status="draft">Rascunho</span></div> <h2>Outra</h2><p>Texto</p></article>' : '');
     }
     if (req.url === '/portal/files/picker/media/upload') return json(200, { data: [{ id: 1, name: s.match(/filename="([^"]+)"/)[1] }] });
     if (req.url === '/lw/update') {
@@ -96,6 +107,12 @@ try {
   modo = 'ok'; await mandar({ modo: 'agora', quando: '' }); assert.equal(salvos.at(-1).modo, 'scheduled'); assert.equal(composer.schedule_mode, 'immediately');
 
   // ---- telas do Estúdio ----
+  assert.deepEqual(await painel(local), { atrasados: 1, falhas: 10, rascunhos: 2, mes: { publicados: 0, agendados: 3, rascunhos: 1, falhas: 4 }, plano: { nome: 'Agency Lifetime', expira: '2027-01-01' }, creditos: 'Ilimitado' });
+  assert.deepEqual(await listarGrupos(local, 'campanhas'), [
+    { id: '3', cor: '#ff7a00', nome: 'Natal & Ano', descricao: 'Promo', status: 'active', periodo: '21/12/2026 a 31/12/2026' },
+    { id: '4', cor: '#ff7a00', nome: 'Sem descrição', descricao: '', status: 'active', periodo: '21/12/2026 a 31/12/2026' }]);
+  await assert.rejects(listarGrupos(local, 'x'), /inválido/);
+  assert.deepEqual(await legendas(local), [{ id: '53', nome: 'Assinatura', texto: 'Linha 1 Linha & 2', status: 'active', ia: false }, { id: '54', nome: 'Outra', texto: 'Texto', status: 'draft', ia: true }]);
   assert.deepEqual(await agenda(local, '2099-01'), [{ id: ID, titulo: 'A & "B"', data: '2099-01-02', hora: '11:00', editavel: true, conta: 'Loja', rede: 'x', status: 'Pending', midia: ID }]);
   const f = await fila(local); assert.equal(f.length, 2);
   assert.deepEqual(f[0], { id: '1'.repeat(32), conta: 'Loja', rede: 'instagram', titulo: 'Post & 1', quando: '30/12/2026 11:00', status: 'Falha', motivo: 'Token vencido' });

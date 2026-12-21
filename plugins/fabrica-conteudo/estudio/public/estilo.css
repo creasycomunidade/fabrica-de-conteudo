@@ -230,3 +230,15 @@ textarea.inp{resize:vertical;min-height:84px;line-height:1.45}
 .tag.erro{background:var(--erro2);color:var(--erro);border-color:transparent}
 @media (max-width:760px){.pl-mes{grid-template-columns:1fr}.pl-sem,.pl-dia.fora,.pl-dia.vago{display:none}.pl-dia{min-height:0}}
 .pl-titulo::first-letter{text-transform:uppercase}
+.pl-num{display:flex;flex-direction:column;gap:2px;padding:16px;text-decoration:none;color:inherit}
+.pl-num b{font-size:30px;line-height:1.1}.pl-num span{color:var(--muted);font-size:13px}
+.pl-num.alerta b{color:var(--erro)}a.pl-num[href]:hover{border-color:var(--ac)}
+.pl-dot{width:14px;height:14px;border-radius:50%;flex:none}
+.pl-leg{display:flex;flex-direction:column;gap:8px;padding:14px}.pl-leg p{margin:0;color:var(--muted);font-size:13px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+.pl-arq{display:flex;gap:12px;padding:12px;align-items:flex-start}.pl-arq b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-marca{position:relative;aspect-ratio:1;border-radius:var(--r);overflow:hidden;background:linear-gradient(135deg,#3a3f4b,#8a6f52 55%,#d9b38c)}
+.pl-marca span{position:absolute;font-weight:600;white-space:nowrap;padding:.3em .7em;border-radius:8px;background:rgba(255,255,255,.14);backdrop-filter:blur(6px)}
+.pl-marca .cor-white{color:#fff}.pl-marca .cor-dark{color:#111;background:rgba(255,255,255,.6)}
+.pl-marca .cor-brand-gradient{color:#ff7a00}.pl-marca .cor-sunset-gradient{color:#ff5e62}.pl-marca .cor-ocean-gradient{color:#36d1dc}
+.pl-duas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+@media (max-width:760px){.pl-duas{grid-template-columns:1fr}.pl-marca{max-width:320px}}

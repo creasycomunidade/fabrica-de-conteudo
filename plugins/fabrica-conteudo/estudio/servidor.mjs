@@ -610,6 +610,31 @@ rota('GET', '/api/planner/rascunhos', async () => (await motorPlanner()).rascunh
 rota('GET', '/api/planner/post/:id', async (req, b, { id }) => (await motorPlanner()).lerPost(basePonte(), id));
 rota('PUT', '/api/planner/post/:id', async (req, b, { id }) => (await motorPlanner()).salvarPost(basePonte(), id, b));
 rota('DELETE', '/api/planner/post/:id', async (req, b, { id }) => (await motorPlanner()).excluirPost(basePonte(), id));
+const mp = async (fn, ...a) => (await motorPlanner())[fn](basePonte(), ...a);
+rota('GET', '/api/planner/painel', async () => mp('painel'));
+rota('GET', '/api/planner/grupos/:tipo', async (req, b, { tipo }) => mp('listarGrupos', tipo));
+rota('POST', '/api/planner/grupos/:tipo', async (req, b, { tipo }) => mp('salvarGrupo', tipo, null, b));
+rota('GET', '/api/planner/grupos/:tipo/:id', async (req, b, { tipo, id }) => mp('lerGrupo', tipo, id));
+rota('PUT', '/api/planner/grupos/:tipo/:id', async (req, b, { tipo, id }) => mp('salvarGrupo', tipo, id, b));
+rota('DELETE', '/api/planner/grupos/:tipo/:id', async (req, b, { tipo, id }) => mp('excluirGrupo', tipo, id));
+rota('GET', '/api/planner/legendas', async () => mp('legendas'));
+rota('POST', '/api/planner/legendas', async (req, b) => mp('salvarLegenda', null, b));
+rota('GET', '/api/planner/legendas/:id', async (req, b, { id }) => mp('lerLegenda', id));
+rota('PUT', '/api/planner/legendas/:id', async (req, b, { id }) => mp('salvarLegenda', id, b));
+rota('DELETE', '/api/planner/legendas/:id', async (req, b, { id }) => mp('excluirLegenda', id));
+rota('GET', '/api/planner/arquivos', async req => mp('arquivos', qs(req, 'pagina'), qs(req, 'busca') || ''));
+rota('DELETE', '/api/planner/arquivos/:id', async (req, b, { id }) => mp('excluirArquivo', id));
+// Raw body, like /api/upload. ?nome=
+rota('POST', '/api/planner/subir', async req => {
+  const nome = path.basename(qs(req, 'nome') || '').replace(/[^\w.\-]+/g, '_').slice(-80);
+  if (!/\.(png|jpe?g|webp|gif|mp4|mov|m4v|webm)$/i.test(nome)) throw Object.assign(new Error('Envie uma imagem ou um vídeo.'), { status: 400 });
+  const partes = []; let total = 0;
+  for await (const c of req) { total += c.length; if (total > 500 * 1024 * 1024) throw Object.assign(new Error('Arquivo maior que 500 MB.'), { status: 413 }); partes.push(c); }
+  return mp('enviarArquivo', nome, Buffer.concat(partes));
+});
+rota('GET', '/api/planner/marca', async req => mp('lerMarca', qs(req, 'conta') || ''));
+rota('PUT', '/api/planner/marca', async (req, b) => mp('salvarMarca', String(b.conta ?? ''), b));
+rota('DELETE', '/api/planner/marca', async req => mp('excluirMarca', qs(req, 'conta') || ''));
 rota('POST', '/api/planner/sair', async () => (await motorPlanner()).sair(basePonte()));
 rota('POST', '/api/planner/enviar', async (req, b) => {
   const pasta = seguro(b.pasta, 'saida');
@@ -618,7 +643,7 @@ rota('POST', '/api/planner/enviar', async (req, b) => {
   if ([...jobs.values()].some(j => j.status === 'rodando' && j.titulo === titulo)) throw Object.assign(new Error('Esta peça já está sendo enviada'), { status: 409 });
   const { enviar } = await motorPlanner(), base = basePonte(), j = novoJob(titulo);
   executar(j, async () => {
-    const r = await enviar(base, pasta, { ids: b.ids.map(String), modo: b.modo, quando: b.quando, arquivo: b.arquivo || undefined }, t => logar(j, t));
+    const r = await enviar(base, pasta, { ids: b.ids.map(String), modo: b.modo, quando: b.quando, arquivo: b.arquivo || undefined, campanha: b.campanha, rotulos: b.rotulos }, t => logar(j, t));
     return { resumo: b.modo === 'rascunho' ? 'Rascunho salvo no Planner.' : r.mensagem }; // the Planner says "fila" even for drafts
   });
   return { job: j.id };
@@ -664,7 +689,7 @@ const srv = http.createServer(async (req, res) => {
         const m = r.metodo === req.method && u.pathname.match(r.re);
         if (m) {
           const params = Object.fromEntries(Object.entries(m.groups || {}).map(([k, v]) => [k, decodeURIComponent(v)]));
-          const b = r.metodo === 'GET' || u.pathname === '/api/upload' ? {} : await corpo(req);
+          const b = r.metodo === 'GET' || ['/api/upload', '/api/planner/subir'].includes(u.pathname) ? {} : await corpo(req);
           return resJson(res, 200, await r.fn(req, b, params));
         }
       }

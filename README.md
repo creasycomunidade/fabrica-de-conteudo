@@ -56,7 +56,7 @@ Dê dois cliques no ícone **Estúdio da Fábrica** na Área de Trabalho (ou em 
 | Áudios | Narração com as vozes do ElevenLabs |
 | Roteiros e pautas | Textos criados pela IA, editáveis, com botão "transformar em reel" |
 | Clientes | Marca (cores, fontes, estilo, logo), produtos com recorte de fundo e chaves de publicação |
-| Planner | Calendário, fila, rascunhos e canais do Planner CREASY em telas do próprio Estúdio, com o login e os limites do seu plano. Dá para editar, reagendar e excluir posts. A aba **Agendar** de cada peça agenda, publica na hora ou salva rascunho. Conectar redes, RSS, equipe e plano abrem no navegador |
+| Planner | O Planner CREASY em telas do próprio Estúdio, com o login e os limites do seu plano: resumo, calendário, fila com filtros, rascunhos, campanhas, rótulos, legendas salvas, arquivos, marca d'água de texto e canais. Dá para editar, reagendar e excluir posts. A aba **Agendar** de cada peça agenda, publica na hora ou salva rascunho, com campanha e rótulos. Conectar redes, RSS, importação em lote, Estúdio de IA, equipe e plano abrem no navegador |
 | Ajustes | Ferramentas instaladas, chaves da agência e modelo da IA |
 
 Os botões de IA usam o Claude Code deste computador em segundo plano (`claude -p`), com permissões restritas às pastas da fábrica. Esses botões nunca publicam: no Estúdio, agendar e publicar só acontecem na tela **Planner** e na aba **Agendar** da peça, quando você clica.
